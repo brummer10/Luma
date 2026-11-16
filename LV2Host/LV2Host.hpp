@@ -214,6 +214,7 @@ public:
                 shutdown.store(true, std::memory_order_release);
                 run.store(false, std::memory_order_release);
                 close_ui.store(true, std::memory_order_release);
+                std::this_thread::sleep_for(std::chrono::milliseconds(16));
                 closeHost();
                 return;
             }
@@ -551,11 +552,15 @@ private:
 ****************************************************************/
 
     static char* make_path_func(LV2_State_Make_Path_Handle, const char* path) {
-        return strdup(path);
+        return strdup(path); // this is just a stub, 
     }
 
-    static char* map_path_func(LV2_State_Map_Path_Handle, const char* abstract_path) {
-        return strdup(abstract_path);
+    static char* abstract_path_func(LV2_State_Map_Path_Handle, const char* abstract_path) {
+        return strdup(abstract_path); // this is just a stub, 
+    }
+
+    static char* absolute_path_func(LV2_State_Map_Path_Handle, const char* abstract_path) {
+        return strdup(abstract_path); // this is just a stub, 
     }
 
     static void free_path_func(LV2_State_Free_Path_Handle, char* path) {
@@ -585,11 +590,12 @@ private:
         unm.handle = this;
         unm.unmap = unmap_uri;
 
-        map_path.handle      = nullptr;
-        map_path.abstract_path = map_path_func;
-        make_path.handle = nullptr;
+        map_path.handle      = this;
+        map_path.abstract_path = abstract_path_func;
+        map_path.absolute_path = absolute_path_func;
+        make_path.handle = this;
         make_path.path   = make_path_func;
-        free_path.handle = nullptr;
+        free_path.handle = this;
         free_path.free_path = free_path_func;
         
         features.bbl_feature.URI  = LV2_BUF_SIZE__boundedBlockLength;
@@ -620,12 +626,12 @@ private:
         features.data_access_feature.data = &features.data_access;
     }
 
-    const LV2_Feature* feat_[7] = {
+    const LV2_Feature* feat_[4] = {
         &features.um_f,
         &features.unm_f,
-        &features.map_path_feature,
-        &features.make_path_feature,
-        &features.free_path_feature,
+       // &features.map_path_feature,
+       // &features.make_path_feature,
+       // &features.free_path_feature,
         &host_worker.feature,
         nullptr
     };

@@ -128,7 +128,7 @@ public:
                         LOAD PRESET
 ****************************************************************/
 
-    void apply_preset(const std::string& preset_uri, const LV2_Feature* feat[7]) {
+    void apply_preset(const std::string& preset_uri, const LV2_Feature* const* feat) {
 
         LilvNode* preset = lilv_new_uri(world, preset_uri.c_str());
         if (!preset) {
@@ -168,7 +168,7 @@ public:
                     SAVE PRESET
 ****************************************************************/
 
-    bool save_preset_bundle(const std::string& preset_name, const LV2_Feature* feat[7]) {
+    bool save_preset_bundle(const std::string& preset_name, const LV2_Feature* const* feat) {
         const char* home = getenv("HOME");
         if (!home) {
             fprintf(stderr, "HOME not set\n");
@@ -220,13 +220,13 @@ public:
                 DEFAULT STATE save/load
 ****************************************************************/
 
-    void store_default(const LV2_Feature* feat[7]) {
+    void store_default(const LV2_Feature* const* feat) {
         if (default_state) lilv_state_free(default_state);
         default_state = lilv_state_new_from_instance(plugin, instance, &um,
                 nullptr, nullptr, nullptr, nullptr, get_port_value, this, 0, feat);
     }
 
-    void restore_default(const LV2_Feature* feat[7]) {
+    void restore_default(const LV2_Feature* const* feat) {
         if (!default_state) return;
         lilv_state_restore(default_state, instance, set_port_value, this, 0, feat);
     }

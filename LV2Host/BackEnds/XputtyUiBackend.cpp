@@ -85,6 +85,7 @@ bool XputtyUiBackend::create_ui(int w, int h) {
     header_->scale.gravity = NORTHEAST;
     header_->func.expose_callback =  [] (void *w_, void* ) {
         Widget_t *w = (Widget_t*)w_;
+        if (!w) return;
         cairo_set_source_rgba(w->crb, 0.145f, 0.153f, 0.169f, 1.0f);
         cairo_paint (w->crb);
     };
@@ -107,6 +108,7 @@ bool XputtyUiBackend::create_ui(int w, int h) {
 
     save_presets_->func.dialog_callback = [] (void *w_, void* user_data ) {
         Widget_t *w = (Widget_t*)w_;
+        if (!w) return;
         XputtyUiBackend* self = static_cast<XputtyUiBackend*>(w->parent_struct);
         if(user_data !=NULL && strlen(*(const char**)user_data)) {
             self->presetName = (*(const char**)user_data);
@@ -178,10 +180,10 @@ void XputtyUiBackend::set_preset_name(const std::string pname) {
 }
 
 void XputtyUiBackend::close_window() {
-    if(window_ && app) { 
+    if(window_ && app) {
         destroy_widget(window_, app);
-        XFlush(app->dpy);
         window_ = nullptr;
+        XFlush(app->dpy);
     }
 
     if (app && !bridge->get_resource()) {
