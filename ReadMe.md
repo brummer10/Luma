@@ -329,10 +329,16 @@ Notes:
   were visible are hidden with it (the plugins keep running), and they come back when
   the window of the plugin is shown again.
 - Several instances of Luma can run in one host, each with its own rack.
+- **Latency report**: the latency of the rack is the latency of the whole graph, the
+  longest path to the output, and it is what the patchbay shows. The host is told
+  when it changes, when a plugin is loaded or removed, a connection is made or
+  removed, or a plugin reports a new latency itself. CLAP: the plugin asks the host
+  to restart it (`request_restart`), the host reads the new value in `activate()`;
+  the graph keeps running. VST3: the plugin calls `restartComponent` with
+  `kLatencyChanged`.
 - The files that plugins keep in a session (sound fonts, IRs) are part of the state:
   a project with big files has a big state.
 - Every instance has its own rack. There is no JACK, the host runs the graph.
-- `tests/ClapHostTest.cpp` is a small CLAP host to test the plugin without a DAW.
 
 ---
 

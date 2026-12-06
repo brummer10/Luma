@@ -196,6 +196,10 @@ public:
     // thread. Set it before the graph is used.
     std::function<void()> on_change;
 
+    // called when latency(), the latency of the whole graph, has a new value.
+    // Not from the realtime thread. Set it before the graph is started.
+    std::function<void()> on_latency;
+
     InternalGraph() {
         silence_.reset(new float[CAP]());
         scratch_.reset(new float[CAP]());
@@ -718,6 +722,7 @@ private:
     // A plugin may report a new latency at any time (a mode or a parameter
     // changed). The plan is built again for it, in this thread.
     void watch_latency() {
+        uint32_t told = total_latency_.load(std::memory_order_relaxed);
         while (watch_run_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             bool reported = false;
@@ -734,6 +739,12 @@ private:
                 if (rebuild) publish_locked(build_plan_locked());
             }
             if (reported) notify();     // the patchbay shows the latency
+            const uint32_t t = total_latency_.load(std::memory_order_relaxed);
+            if (t != told) {
+                told = t;
+                auto cb = on_latency;
+                if (cb) cb();           // the host of the plugin
+            }
         }
     }
 

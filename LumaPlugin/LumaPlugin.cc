@@ -239,7 +239,10 @@ private:
         auto drv = std::make_unique<PluginDriver>(sr, 4096);
         PluginDriver* d = drv.get();
         const bool first = !graph_;
-        if (first) graph_ = std::make_shared<InternalGraph>();
+        if (first) {
+            graph_ = std::make_shared<InternalGraph>();
+            graph_->on_latency = [this]() { notifyLatencyChanged(); };    // the host reads it again
+        }
         if (!graph_->start(std::move(drv), "luma", 2, 2)) {
             fprintf(stderr, "Luma: can't start the engine\n");
             if (first) graph_.reset();
