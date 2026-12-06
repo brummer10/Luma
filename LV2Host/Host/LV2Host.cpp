@@ -735,7 +735,7 @@ int LV2Host::process(uint32_t nframes) {
                 p.atom->atom.type = urids.atom_Sequence;
                 p.atom->atom.size = sizeof(LV2_Atom_Sequence_Body);
                 for (uint32_t i = 0; i < event_count; ++i) {
-                    MidiEvent ev;
+                    DspMidiEvent ev;
                     mb->get_event(i, ev);
                     uint8_t evbuf[sizeof(LV2_Atom_Event) + required_atom_size];
                     LV2_Atom_Event* aev = (LV2_Atom_Event*)evbuf;

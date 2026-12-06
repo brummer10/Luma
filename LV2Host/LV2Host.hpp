@@ -57,6 +57,7 @@
 #include "LV2HostContext.hpp"
 
 #include "IDspEngine.hpp"
+#include "HostActions.hpp"
 #include "IHostUiBridge.hpp"
 #include "IUiBackend.hpp"
 #include "NoGuiBackend.hpp"
@@ -123,18 +124,75 @@ public:
         return set;
     }
 
+    void set_exit_on_close(bool v) {
+        if (!backend) return;
+        backend->set_exit_on_close(v);
+    }
+    // the GUI is created but not shown (session load, GUI was hidden when saved)
+    void setStartHidden(bool h) { start_hidden = h; }
+    // position and size of the GUI window the first time it is shown (session load)
+    void setStartGeometry(int x, int y, int w, int h) {
+        start_geo = {x, y, w, h};
+        has_start_geo = true;
+    }
+
     bool initUi() {
         select_backend_for_plugin();
-        if (init_ui()) return engine->activate();
+        if (start_hidden)
+            for (auto& b : available_backends) b->set_start_hidden(true);
+        if (has_start_geo)
+            for (auto& b : available_backends) b->set_start_geometry(start_geo);
+        if (init_ui()) {
+            register_host_actions();
+            return engine->activate();
+        }
         return false;
     }
 
+    // The registry the host lists itself in (before init()). The default is the
+    // one of the process; an application that can run several times in a
+    // process gives each its own. It has to outlive the host.
+    void setHostActions(HostActions* a) { actions_ = a ? a : &HostActions::global(); }
+
+    // let other parts of the application (patchbay) show/hide our GUI
+    void register_host_actions() {
+        std::string n = engine ? engine->instance_name() : std::string();
+        if (n.empty() || !backend) return;
+        action_name = n;
+        HostActions::Entry e;
+        e.toggle_ui = [this]() {
+            if (!backend) return;
+            backend->set_window_visible(backend->window_state() != 1);
+        };
+        e.ui_state = [this]() { return backend ? backend->window_state() : -1; };
+        e.ui_geometry = [this](int& x, int& y, int& w, int& h) {
+            UiGeometry g;
+            if (!backend || !backend->get_geometry(g)) return false;
+            x = g.x; y = g.y; w = g.w; h = g.h;
+            return true;
+        };
+        e.close_host = [this]() { request_shutdown(); };
+        e.uri = plugin_uri;
+        e.save_state = [this](const std::string& dir) { return save_state(dir, feat_); };
+        e.restore_state = [this](const std::string& dir) { return restore_state(dir, feat_); };
+        actions_->add(action_name, std::move(e));
+    }
+
+    void unregister_host_actions() {
+        if (action_name.empty()) return;
+        actions_->remove(action_name);   // waits for a running call
+        action_name.clear();
+    }
+
     void closeHost() {
+        unregister_host_actions();
         if (instance) {
             lilv_instance_deactivate(instance);
         }
         ctx->unregister_worker(&host_worker);
         host_worker.stop_worker();
+        // GTK UIs: destroy the window while the UI library is still loaded
+        if (backend && backend->close_window_first()) backend->close_window();
         destroy_ui();
         if (ui_dl) {
             dlclose(ui_dl);
@@ -187,6 +245,11 @@ public:
 
     bool getRun() {
         return run.load(); 
+    }
+
+    // unique name of this instance (the JACK client or graph node name)
+    std::string getInstanceName() const {
+        return engine ? engine->instance_name() : std::string();
     }
 
     bool isDown() {
@@ -431,14 +494,13 @@ public:
     }
 
     void send_atom_to_plugin(uint32_t port, uint32_t size,
-                            uint32_t type,const void* data) override {
+                            uint32_t /*type*/,const void* data) override {
 
         auto& p = ports[port];
         if (!p.is_atom || !p.atom_state) return;
-        p.atom_state->ui_to_dsp.resize(size);
-        memcpy(p.atom_state->ui_to_dsp.data(), data, size);
-        p.atom_state->ui_to_dsp_type = type;
-        p.atom_state->ui_to_dsp_pending.store(true, std::memory_order_release);
+        if (lv2_ringbuffer_write_space(p.atom_state->ui_to_dsp) >= size) {
+            lv2_ringbuffer_write(p.atom_state->ui_to_dsp, (const char*)data, size);
+        }
     }
 
     const char* port_name(uint32_t port) const override {
@@ -754,7 +816,18 @@ private:
         hports.init(world, plugin, engine.get(), required_atom_size, audio_class,
                     control_class, atom_class, input_class, urids);
 
-        return hports.init_ports(ports, groups);
+        bool ok = hports.init_ports(ports, groups);
+        // the port that reports the latency of the plugin (designation or the
+        // old reportsLatency property)
+        latency_port = -1;
+        latency_reported = 0;
+        if (ok && plugin) {
+            uint32_t li = lilv_plugin_get_latency_port_index(plugin);
+            for (size_t i = 0; li != UINT32_MAX && i < ports.size(); ++i)
+                if (ports[i].index == li && ports[i].is_control && !ports[i].is_input)
+                    latency_port = (int)i;
+        }
+        return ok;
     }
 
 /****************************************************************
@@ -779,6 +852,15 @@ private:
         // instantiate the plugin dsp instance 
         instance = lilv_plugin_instantiate(plugin, engine->sample_rate(), feats);
         if (!instance) return false;
+        // The same for the library of the plugin: lilv closes it with the last
+        // instance, keep it loaded.
+        if (const LilvNode* lib = lilv_plugin_get_library_uri(plugin)) {
+            char* path = lilv_node_get_path(lib, nullptr);
+            if (path) {
+                dlopen(path, RTLD_LAZY | RTLD_NODELETE);
+                free(path);
+            }
+        }
         // check if plugin require a worker thread 
         const LV2_Worker_Interface* iface = (const LV2_Worker_Interface*)
             lilv_instance_get_extension_data( instance, LV2_WORKER__interface);
@@ -829,6 +911,10 @@ private:
             }
             // handle atom input ports
             if (p.is_atom && p.is_input) {
+                p.atom->atom.type = urids.atom_Sequence;
+                p.atom->atom.size = sizeof(LV2_Atom_Sequence_Body);
+                p.atom->body.unit = 0;
+                p.atom->body.pad = 0;
                 // handle midi input
                 if (p.is_midi) {
                     IMidiPort* mp = dynamic_cast<IMidiPort*>(p.engine_port.get());
@@ -838,7 +924,7 @@ private:
                     p.atom->atom.type = urids.atom_Sequence;
                     p.atom->atom.size = sizeof(LV2_Atom_Sequence_Body);
                     for (uint32_t i = 0; i < event_count; ++i) {
-                        MidiEvent ev;
+                        DspMidiEvent ev;
                         mb->get_event(i, ev);
                         uint8_t evbuf[sizeof(LV2_Atom_Event) + required_atom_size];
                         LV2_Atom_Event* aev = (LV2_Atom_Event*)evbuf;
@@ -853,18 +939,27 @@ private:
                     }
                 }
                 // handle atom messages from GUI to dsp
-                if (p.atom_state->ui_to_dsp_pending.exchange(false)) {
-                    p.atom->atom.type = urids.atom_Sequence;
-                    p.atom->atom.size = 0;
-                    const uint32_t body_size = p.atom_state->ui_to_dsp.size();
-                    uint8_t evbuf[sizeof(LV2_Atom_Event) + required_atom_size];
-                    LV2_Atom_Event* ev = (LV2_Atom_Event*)evbuf;
+                auto* rb = p.atom_state->ui_to_dsp;
+                while (lv2_ringbuffer_read_space(rb) >= sizeof(LV2_Atom)) {
+                    LV2_Atom atom;
+                    if (lv2_ringbuffer_peek(rb, (char*)&atom, sizeof(LV2_Atom)) != sizeof(LV2_Atom)) break;
+                    if (atom.size > required_atom_size) break;
+                    const uint32_t total = sizeof(LV2_Atom) + atom.size;
+                    if (lv2_ringbuffer_read_space(rb) < total) break;
+
+                    LV2_Atom inner_atom;
+                    if (lv2_ringbuffer_read(rb, (char*)&inner_atom, sizeof(LV2_Atom)) != sizeof(LV2_Atom)) break;
+                    if (inner_atom.size > required_atom_size) break;
+                    if (lv2_ringbuffer_read_space(rb) < inner_atom.size) break;
+
+                    LV2_Atom_Event* ev = (LV2_Atom_Event*)p.atom_state->ui_to_dsp_event.data();
                     ev->time.frames = 0;
-                    ev->body.type  = p.atom_state->ui_to_dsp_type;
-                    ev->body.size  = body_size;
-                    memcpy((uint8_t*)LV2_ATOM_BODY(&ev->body),
-                        p.atom_state->ui_to_dsp.data(), body_size);
-                    lv2_atom_sequence_append_event( p.atom, p.atom_buf_size, ev);
+                    ev->body.type = inner_atom.type;
+                    ev->body.size = inner_atom.size;
+
+                    if (lv2_ringbuffer_read(rb, (char*)LV2_ATOM_BODY(&ev->body), inner_atom.size) != inner_atom.size) break;
+                    if (!lv2_atom_sequence_append_event(p.atom, p.atom_buf_size, ev)) break;
+
                     #if defined(DEBUG)
                     dump_atom_event(ev, "UI => DSP");
                     #endif
@@ -873,6 +968,15 @@ private:
         }
         // run the plugin
         lilv_instance_run(instance, nframes);
+        // the plugin reports its latency in a control output port
+        if (latency_port >= 0) {
+            float lv = ports[latency_port].control;
+            uint32_t ls = (lv > 0.0f && lv < 1.0e7f) ? (uint32_t)(lv + 0.5f) : 0;
+            if (ls != latency_reported) {
+                latency_reported = ls;
+                engine->set_latency(ls);
+            }
+        }
         // deliver worker response (work done)
         if (host_worker.iface ) host_worker.deliver_worker_responses();
         // handle atom output ports (dsp to GUI)
@@ -883,6 +987,12 @@ private:
             if (p.is_atom && p.is_input) p.atom->atom.size = 0;
             // handle atom messages from dsp to UI (using a ringbuffer)
             if (p.is_atom && !p.is_input) {
+                // a midi output starts empty in every cycle (clearing it for
+                // every event would keep only the last one)
+                if (p.is_midi) {
+                    if (IMidiPort* mp = dynamic_cast<IMidiPort*>(p.engine_port.get()))
+                        mp->midi_buffer(nframes)->clear();
+                }
                 LV2_Atom_Sequence* seq = p.atom;
                 LV2_ATOM_SEQUENCE_FOREACH(seq, ev) {
                     if (ev->body.size == 0)break;
@@ -901,9 +1011,8 @@ private:
                         const uint32_t frame = ev->time.frames;
 
                         IMidiPort* mp = dynamic_cast<IMidiPort*>(p.engine_port.get());
-                        IMidiBuffer* mb = mp->midi_buffer(nframes);
-                        mb->clear();
-                        mb->write_event(frame, midi, size);
+                        if (!mp) continue;
+                        mp->midi_buffer(nframes)->write_event(frame, midi, size);
                         
                     }
                 }
@@ -958,11 +1067,9 @@ private:
         lv2_atom_forge_pop(&forge, &frame);
 
         size_t size = lv2_atom_total_size(msg);
-        st->ui_to_dsp.resize(size);
-        memcpy(st->ui_to_dsp.data(), msg, size);
-
-        st->ui_to_dsp_type = urids.atom_eventTransfer;
-        st->ui_to_dsp_pending.store(true);
+        if (lv2_ringbuffer_write_space(atom.atom_state->ui_to_dsp) >= size) {
+            lv2_ringbuffer_write(atom.atom_state->ui_to_dsp, (const char*)msg, size);
+        }
     }
 
     void send_patch_get(const std::string& uri) {
@@ -992,10 +1099,9 @@ private:
         lv2_atom_forge_pop(&forge, &frame);
 
         size_t size = lv2_atom_total_size(msg);
-        st->ui_to_dsp.resize(size);
-        memcpy(st->ui_to_dsp.data(), msg, size);
-        st->ui_to_dsp_type = urids.atom_eventTransfer;
-        st->ui_to_dsp_pending.store(true);
+        if (lv2_ringbuffer_write_space(atom.atom_state->ui_to_dsp) >= size) {
+            lv2_ringbuffer_write(atom.atom_state->ui_to_dsp, (const char*)msg, size);
+        }
     }
 
     void handle_atom(const LV2_Atom* atom) {
@@ -1034,7 +1140,7 @@ private:
 ****************************************************************/
 
     static void ui_write(LV2UI_Controller c, uint32_t port,
-                uint32_t size, uint32_t type, const void* buf) {
+                uint32_t size, uint32_t /*type*/, const void* buf) {
 
         auto* self = static_cast<LV2Host*>(c);
         auto& p = self->ports[port];
@@ -1048,10 +1154,9 @@ private:
         }
 
         if (p.is_atom) {
-            p.atom_state->ui_to_dsp.resize(size);
-            memcpy(p.atom_state->ui_to_dsp.data(), buf, size);
-            p.atom_state->ui_to_dsp_type = type;
-            p.atom_state->ui_to_dsp_pending.store(true, std::memory_order_release);
+            if (lv2_ringbuffer_write_space(p.atom_state->ui_to_dsp) >= size) {
+                lv2_ringbuffer_write(p.atom_state->ui_to_dsp, (const char*)buf, size);
+            }
         }
     }
 
@@ -1215,7 +1320,10 @@ private:
         // Load UI binary
         char* so = lilv_node_get_path(lilv_ui_get_binary_uri(ui), nullptr);
         char* bundle = lilv_node_get_path(lilv_ui_get_bundle_uri(ui), nullptr);
-        ui_dl = dlopen(so, RTLD_NOW);
+        // The UI library is never unloaded. A GL UI (and the libraries it loads) leaves
+        // data in the threads, with functions that run when the thread ends. When the
+        // library is gone by then, the thread crashes.
+        ui_dl = dlopen(so, RTLD_NOW | RTLD_NODELETE);
         free(so);
 
         if (!ui_dl) {
@@ -1328,6 +1436,11 @@ private:
     std::string preset_uri;
     std::string preset_label;
     std::string plugin_name;
+    std::string action_name;
+    bool start_hidden = false;
+    HostActions* actions_ = &HostActions::global();
+    UiGeometry start_geo;
+    bool has_start_geo = false;
 
     LilvWorld* world = nullptr;
     const LilvPlugins* plugs =  nullptr;
@@ -1345,6 +1458,8 @@ private:
 
     std::vector<Port> ports;
     std::vector<PortGroup> groups;
+    int latency_port = -1;                  // index into ports, -1: the plugin reports none
+    uint32_t latency_reported = 0;          // last value given to the engine
 
     LV2UI_Resize resize;
     void* ui_dl = nullptr;

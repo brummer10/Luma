@@ -20,7 +20,7 @@
 ****************************************************************/
 
 
-struct MidiEvent {
+struct DspMidiEvent {
     uint32_t frame;
     const uint8_t* data;
     uint32_t size;
@@ -32,7 +32,7 @@ public:
 
     virtual void clear() = 0;
     virtual uint32_t event_count() const = 0;
-    virtual bool get_event(uint32_t index, MidiEvent& ev) = 0;
+    virtual bool get_event(uint32_t index, DspMidiEvent& ev) = 0;
     virtual bool write_event(
         uint32_t frame,
         const uint8_t* data,
@@ -65,10 +65,17 @@ public:
     virtual void deactivate() = 0;
     virtual void close() = 0;
 
+    // name of this engine instance (e.g. the JACK client name), may be empty
+    virtual std::string instance_name() const { return {}; }
+
     virtual uint32_t sample_rate() const = 0;
     virtual uint32_t buffer_size() const = 0;
 
     virtual void set_process_callback(ProcessCallback cb, void* userdata) = 0;
+
+    // latency of the plugin in samples, may be called from the realtime thread.
+    // The internal graph delays the signals of parallel paths to match it.
+    virtual void set_latency(uint32_t /*samples*/) {}
 
     virtual std::unique_ptr<IDspPort>
         create_audio_port(const std::string& name, bool input) = 0;

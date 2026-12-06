@@ -1,10 +1,11 @@
 
 LIB_DIR   := ../libxputty/libxputty/
 HEADER_DIR := $(LIB_DIR)include/
+BUILD_DIR   := ../build
 RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 
 CXX      := g++
-TARGET   := ../luma
+TARGET   := $(BUILD_DIR)/luma
 INCL     := -I. -I../LV2Host/BackEnds -I../LV2Host/Engines -I../LV2Host/InterFaces \
             -I../LV2Host/Host -I../LV2Host -I$(HEADER_DIR)
 
@@ -49,10 +50,23 @@ all: $(TARGET)
 
 nogui: clean all
 
+vst3:
+	@:
+install-vst3:
+	@:
+clap:
+	@:
+install-clap:
+	@:
+install:
+	@:
+
 $(TARGET): $(OBJ)
+	mkdir -p $(BUILD_DIR)
 	$(CXX) $^ $(XPUTTY) -o $@ $(PKG_LIBS) $(LDFLAGS)
 
 %.o: %.cpp
+	$(info $(blue)Build Stand-alone $(reset))
 	$(CXX) $(CXXFLAGS) $(GTK2CXXFLAGS) $(INCL) $(PKG_CFLAGS) -MMD -MP -c $< -o $@
 
 -include $(DEP)

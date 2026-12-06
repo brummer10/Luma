@@ -30,6 +30,10 @@ struct CmdParser {
     };
 
     std::vector<CmdOptions> opt;
+    bool patchbay = false;
+    bool internal = false;
+    bool uri = false;
+    std::string session;                    // session directory to load at start
 
     void printUsage(const char* progName) {
         std::cout
@@ -37,6 +41,13 @@ struct CmdParser {
             << "    Options:\n"
             << "      -u, --uri <name>       plugin uri or name to load\n"
             << "      -p, --preset <name>    preset uri or Label to load\n\n"
+#ifndef NOGUI
+            << "      -b, --patchbay         open the patchbay window at start\n"
+            << "      -s, --session <dir>    load the session in <dir> at start\n"
+            << "      -i, --internal         use the internal engine: one JACK client\n"
+            << "                             with an internal graph, plugins are\n"
+            << "                             connected in the patchbay\n\n"
+#endif
             << "      -h, --help             print this help and exit\n"
             << "      default: (no option)   show plugin list\n\n";
     }
@@ -65,6 +76,7 @@ struct CmdParser {
                     std::cerr << "Error: --uri requires a string\n";
                     return false;
                 }
+                uri = true;
                 opt.push_back({argv[++i], ""});
                 ++countPlugins;
             } else if (std::strcmp(arg, "-p") == 0 || std::strcmp(arg, "--preset") == 0) {
@@ -77,6 +89,16 @@ struct CmdParser {
                     return false;
                 }
                 opt[countPlugins-1].preset = argv[++i];
+            } else if (std::strcmp(arg, "-b") == 0 || std::strcmp(arg, "--patchbay") == 0) {
+                patchbay = true;
+            } else if (std::strcmp(arg, "-s") == 0 || std::strcmp(arg, "--session") == 0) {
+                if (i + 1 >= argc) {
+                    std::cerr << "Error: --session requires a directory\n";
+                    return false;
+                }
+                session = argv[++i];
+            } else if (std::strcmp(arg, "-i") == 0 || std::strcmp(arg, "--internal") == 0) {
+                internal = true;
             } else if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
                 return false;
             }

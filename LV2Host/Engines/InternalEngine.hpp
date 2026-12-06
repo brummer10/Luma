@@ -1,4 +1,3 @@
-
 /*
  * InternalEngine.hpp
  *
@@ -7,144 +6,105 @@
  * Copyright (C) 2026 brummer <brummer@web.de>
  */
 
-
 #pragma once
 
-#include <vector>
 #include <memory>
-#include <cstdint>
-#include <functional>
+#include <stdexcept>
+#include <string>
 
 #include "IDspEngine.hpp"
+#include "InternalGraph.hpp"
 
 /****************************************************************
-    Port Direction
-****************************************************************/
-enum class PortDirection {
-    Input,
-    Output
-};
+        Internal Implementation for IDspEngine
+            engine backend for Luma LV2 host
 
-/****************************************************************
-    Internal Audio Port
-                        - provide no buffer
-                        - point to external buffer
+        The engine of one plugin instance is a node of the
+        InternalGraph. It has no driver of its own: the graph
+        runs the node, in signal flow order, from the callback
+        of the graph driver (for example one JACK client).
 ****************************************************************/
+
 class InternalAudioPort final : public IAudioPort {
-
-    PortDirection dir;
-    float* buffer = nullptr;
+    std::shared_ptr<GraphPort> port;
 
 public:
-    explicit InternalAudioPort(PortDirection d)
-        : dir(d) {}
+    explicit InternalAudioPort(std::shared_ptr<GraphPort> p) : port(std::move(p)) {}
 
-    void set_buffer(float* buf) {
-        buffer = buf;
-    }
-
-    PortDirection direction() const override {
-        return dir;
-    }
-
-    float* audio_buffer(uint32_t) override {
-        return buffer;
-    }
+    // bound by the graph before the node is run
+    float* audio_buffer(uint32_t) override { return port->abuf; }
 };
 
-/****************************************************************
-    Internal MIDI Port
-****************************************************************/
 class InternalMidiPort final : public IMidiPort {
-
-    PortDirection dir;
-    IMidiBuffer* buffer = nullptr;
+    std::shared_ptr<GraphPort> port;
 
 public:
-    explicit InternalMidiPort(PortDirection d)
-        : dir(d) {}
+    explicit InternalMidiPort(std::shared_ptr<GraphPort> p) : port(std::move(p)) {}
 
-    void set_buffer(IMidiBuffer* buf) {
-        buffer = buf;
-    }
-
-    PortDirection direction() const override {
-        return dir;
-    }
-
-    IMidiBuffer* midi_buffer(uint32_t) override {
-        return buffer;
-    }
+    IMidiBuffer* midi_buffer(uint32_t) override { return port->mbuf; }
 };
 
-/****************************************************************
-    Internal Engine
-****************************************************************/
 class InternalEngine final : public IDspEngine {
-
+    std::shared_ptr<InternalGraph> graph;
+    std::shared_ptr<GraphNode> node;
     ProcessCallback callback = nullptr;
     void* userdata = nullptr;
 
-    uint32_t samplerate = 48000;
-    uint32_t buffersize = 512;
-
-    std::vector<InternalAudioPort*> audio_ports;
-    std::vector<InternalMidiPort*>  midi_ports;
-
 public:
+    explicit InternalEngine(std::shared_ptr<InternalGraph> g) : graph(std::move(g)) {}
 
-    ~InternalEngine() override = default;
+    ~InternalEngine() override { close(); }
 
-    bool open(const std::string&) override { return true; }
-    bool activate() override { return true; }
-    void deactivate() override {}
-    void close() override {}
+    bool open(const std::string& name) override {
+        if (node || !graph || !graph->running()) return false;
+        node = graph->add_node(name);
+        if (callback) graph->set_node_callback(node, callback, userdata);
+        return true;
+    }
 
-    uint32_t sample_rate() const override { return samplerate; }
-    uint32_t buffer_size() const override { return buffersize; }
+    // realtime safe: the graph picks it up and compensates it
+    void set_latency(uint32_t samples) override {
+        if (node) node->latency.store(samples, std::memory_order_relaxed);
+    }
 
-    void set_process_callback(ProcessCallback cb, void* userdata_) override {
+    // from now on the graph runs the process callback
+    bool activate() override {
+        if (!node) return false;
+        graph->set_active(node, true);
+        return true;
+    }
+
+    void deactivate() override {
+        if (node) graph->set_active(node, false);
+    }
+
+    void close() override {
+        if (!node) return;
+        graph->remove_node(node);   // the callback is not called after this
+        node.reset();
+    }
+
+    // unique name inside the graph, used by the patchbay
+    std::string instance_name() const override {
+        return node ? node->name : std::string();
+    }
+
+    uint32_t sample_rate() const override { return graph ? graph->sample_rate() : 0; }
+    uint32_t buffer_size() const override { return graph ? graph->buffer_size() : 0; }
+
+    void set_process_callback(ProcessCallback cb, void* ud) override {
         callback = cb;
-        userdata = userdata_;
+        userdata = ud;
+        if (node) graph->set_node_callback(node, cb, ud);
     }
 
-    std::unique_ptr<IDspPort> create_audio_port(const std::string&, bool input) override {
-        auto port = std::make_unique<InternalAudioPort>(
-            input ? PortDirection::Input : PortDirection::Output);
-        audio_ports.push_back(port.get());
-        return port;
+    std::unique_ptr<IDspPort> create_audio_port(const std::string& name, bool input) override {
+        if (!node) throw std::runtime_error("engine is not open");
+        return std::make_unique<InternalAudioPort>(graph->add_port(node, name, input, false));
     }
 
-    std::unique_ptr<IDspPort> create_midi_port(const std::string&, bool input) override {
-        auto port = std::make_unique<InternalMidiPort>(
-            input ? PortDirection::Input
-                  : PortDirection::Output);
-
-        midi_ports.push_back(port.get());
-        return port;
+    std::unique_ptr<IDspPort> create_midi_port(const std::string& name, bool input) override {
+        if (!node) throw std::runtime_error("engine is not open");
+        return std::make_unique<InternalMidiPort>(graph->add_port(node, name, input, true));
     }
-
-    /****************************************************************
-        External Buffer Injection
-    ****************************************************************/
-    void set_audio_buffer(size_t index, float* buffer) {
-        if (index < audio_ports.size())
-            audio_ports[index]->set_buffer(buffer);
-    }
-
-    void set_midi_buffer(size_t index, IMidiBuffer* buffer) {
-        if (index < midi_ports.size())
-            midi_ports[index]->set_buffer(buffer);
-    }
-
-    /****************************************************************
-        Manual Processing Call
-    ****************************************************************/
-    void process(uint32_t nframes) {
-        if (callback)
-            callback(nframes, userdata);
-    }
-
-    void set_sample_rate(uint32_t sr) { samplerate = sr; }
-    void set_buffer_size(uint32_t bs) { buffersize = bs; }
 };

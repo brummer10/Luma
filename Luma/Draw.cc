@@ -27,19 +27,6 @@ static void roundrec(cairo_t *cr, float x, float y, float width, float height, f
     cairo_close_path(cr);
 }
 
-// draw the window
-static void draw_window(void *w_, void* ) {
-    Widget_t *w = (Widget_t*)w_;
-    if (!w) return;
-    set_pattern(w,&w->color_scheme->selected,&w->color_scheme->normal,BACKGROUND_);
-    cairo_paint (w->crb);
-    set_pattern(w,&w->color_scheme->normal,&w->color_scheme->selected,BACKGROUND_);
-    roundrec (w->crb,4,4,w->width-8,w->height-8, 8.0);
-    cairo_set_line_width(w->crb,4);
-    cairo_stroke(w->crb);
-    cairo_new_path (w->crb);
-}
-
 static void setButtonFrame(Widget_t* w, Color_state st, int height, int x = 2) {
     Colors *c = get_color_scheme(w,st);
     if (!c) return;

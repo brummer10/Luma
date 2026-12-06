@@ -34,17 +34,18 @@ enum DisplayType {
 enum display_flags { dtp_normal, dtp_no_gui, dtp_log = 1 };
 
 struct AtomState {
-    std::vector<uint8_t> ui_to_dsp;
-    uint32_t ui_to_dsp_type = 0;
-    std::atomic<bool> ui_to_dsp_pending{false};
+    std::vector<uint8_t> ui_to_dsp_event;
     lv2_ringbuffer_t* dsp_to_ui = nullptr;
+    lv2_ringbuffer_t* ui_to_dsp = nullptr;
 
     AtomState(size_t sz = 16384) {
         dsp_to_ui = lv2_ringbuffer_create(sz);
+        ui_to_dsp = lv2_ringbuffer_create(sz);
     }
 
     ~AtomState() {
         if (dsp_to_ui) lv2_ringbuffer_free(dsp_to_ui);
+        if (ui_to_dsp) lv2_ringbuffer_free(ui_to_dsp);
     }
 };
 
@@ -158,7 +159,6 @@ public:
 
             if (p.is_atom) {
                 p.atom_buf_size = required_atom_size;
-
                 p.atom = (LV2_Atom_Sequence*)aligned_alloc(64, p.atom_buf_size);
                 memset(p.atom, 0, p.atom_buf_size);
                 p.atom->atom.type = urids.atom_Sequence;
@@ -172,6 +172,7 @@ public:
                 }
 
                 p.atom_state = new AtomState;
+                p.atom_state->ui_to_dsp_event.resize(sizeof(LV2_Atom_Event) + required_atom_size);
             }
 
             if (p.is_control) {

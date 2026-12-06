@@ -1,11 +1,13 @@
 
 include libxputty/Build/Makefile.base
 
-NOGOAL := install all features nogui
+NOGOAL := install install-vst3 install-clap all features nogui vst3 clap
+
+SWITCHGOAL := all vst3 clap
 
 PASS := features 
 
-SUBDIR := Luma
+SUBDIR := Luma LumaPlugin
 
 .PHONY: $(SUBDIR) libxputty  recurse 
 
@@ -31,6 +33,13 @@ endif
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ $(MAKECMDGOALS)
 endif
 
+ifneq (,$(filter $(SWITCHGOAL),$(MAKECMDGOALS)))
+ifeq (,$(wildcard ./libxputty/xputty/resources/LV2Host.png))
+	@cp ./Luma/Resources/*.png ./libxputty/xputty/resources/
+endif
+	@exec $(MAKE) --no-print-directory -j 1 -C $@ all
+endif
+
 $(SUBDIR): libxputty 
 ifeq (,$(filter $(PASS),$(MAKECMDGOALS)))
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ $(MAKECMDGOALS)
@@ -43,3 +52,13 @@ clean:
 
 features:
 
+vst3:
+	@:
+install-vst3:
+	@:
+clap:
+	@:
+install-clap:
+	@:
+install:
+	@:

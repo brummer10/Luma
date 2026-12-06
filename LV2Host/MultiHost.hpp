@@ -57,9 +57,19 @@ public:
                 if (h->isDown()) it = hosts.erase(it);
                 else ++it;
             }
+            if (!hosts.empty()) had_hosts = true;
+            else if (had_hosts && on_empty) {
+                had_hosts = false;
+                auto cb = on_empty;
+                cb();
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
     }
+
+    // called from the UI thread when the last plugin was closed
+    // (only after at least one plugin was running)
+    std::function<void()> on_empty;
 
     void shutdown_all() {
         for (auto& h : hosts)
@@ -92,4 +102,5 @@ private:
     std::thread ui_thread;
     std::atomic<bool> ui_is_running{false};
     std::atomic<bool> run{false};
+    bool had_hosts = false;
 };

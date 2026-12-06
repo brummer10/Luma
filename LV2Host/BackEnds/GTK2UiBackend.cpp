@@ -160,7 +160,13 @@ void Gtk2UiBackend::close_window() {
     if (window_) {
         gtk_widget_destroy(window_);
         window_ = nullptr;
-    }    
+        // This host is not polled any more after it is closed. Without
+        // this the destroy request stays in the X output buffer and the
+        // window remains on screen as long as no other GTK host runs.
+        while (gtk_events_pending())
+            gtk_main_iteration_do(FALSE);
+        gdk_flush();
+    }
 }
 
 void Gtk2UiBackend::on_destroy(GtkWidget*, gpointer data) {
@@ -177,7 +183,13 @@ void Gtk2UiBackend::embed_native(void* widget) {
     GtkWidget* child = GTK_WIDGET(widget);
     gtk_container_add(GTK_CONTAINER(container_), child);
     gtk_widget_show(child);
-    gtk_widget_show_all(window_);
+    if (has_start_geo_) {
+        has_start_geo_ = false;
+        gtk_window_move(GTK_WINDOW(window_), start_geo_.x, start_geo_.y);
+        if (gtk_window_get_resizable(GTK_WINDOW(window_)))
+            gtk_window_resize(GTK_WINDOW(window_), start_geo_.w, start_geo_.h);
+    }
+    if (!start_hidden_) gtk_widget_show_all(window_);
 }
 
 void Gtk2UiBackend::resize(int w, int h) {
@@ -194,8 +206,20 @@ void Gtk2UiBackend::finalize_window(const char* title) {
 
 void Gtk2UiBackend::poll_events() {
     if (!window_) return;
+    int want = want_visible_.exchange(-1);
+    if (want == 1) gtk_widget_show_all(window_);
+    else if (want == 0) gtk_widget_hide(window_);
     while (gtk_events_pending()) {
         gtk_main_iteration_do(FALSE);
+    }
+    if (visible_.load() && gtk_widget_get_visible(window_)) {   // remember where the window is
+        UiGeometry l;
+        gtk_window_get_position(GTK_WINDOW(window_), &l.x, &l.y);
+        gtk_window_get_size(GTK_WINDOW(window_), &l.w, &l.h);
+        if (l.w > 0 && l.h > 0) {
+            std::lock_guard<std::mutex> g(geo_mtx_);
+            geo_ = l; have_geo_ = true;
+        }
     }
 }
 
@@ -203,7 +227,12 @@ void Gtk2UiBackend::set_close_callback(std::function<void()> cb) {
     close_cb_ = std::move(cb);
 }
 
-gboolean Gtk2UiBackend::on_delete(GtkWidget*, GdkEvent*, gpointer) {
-    return FALSE; 
+gboolean Gtk2UiBackend::on_delete(GtkWidget* widget, GdkEvent*, gpointer data) {
+    // the window X only hides the GUI, the plugin keeps running
+    auto* self = static_cast<Gtk2UiBackend*>(data);
+    self->visible_.store(false);
+    gtk_widget_hide(widget);
+    if (self->exit_on_close) if (self->close_cb_) self->close_cb_();
+    return TRUE;    // don't destroy the window
 }
 

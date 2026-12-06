@@ -217,6 +217,59 @@ public:
     }
 
 /****************************************************************
+                SESSION STATE save/restore
+
+            The complete state (port values and the state of the
+            plugin) in a directory. Files the plugin refers to are
+            linked into the directory by lilv.
+****************************************************************/
+
+    bool save_state(const std::string& dir, const LV2_Feature* const* feat) {
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec) {
+            fprintf(stderr, "Can't create %s: %s\n", dir.c_str(), ec.message().c_str());
+            return false;
+        }
+        std::string abs_dir = std::filesystem::absolute(dir).string();
+
+        LilvState* state = lilv_state_new_from_instance(plugin, instance, &um,
+                abs_dir.c_str(), abs_dir.c_str(), abs_dir.c_str(),
+                abs_dir.c_str(), get_port_value, this, 0, feat);
+        if (!state) {
+            fprintf(stderr, "Failed to create state of %s\n", plugin_name.c_str());
+            return false;
+        }
+        // no URI: the state file uses <> as subject and the directory can be moved
+        int ok = lilv_state_save(world, &um, &unm, state, nullptr,
+                                 abs_dir.c_str(), "state.ttl");
+        lilv_state_free(state);
+        if (ok != 0) {
+            fprintf(stderr, "Failed to save state of %s\n", plugin_name.c_str());
+            return false;
+        }
+        return true;
+    }
+
+    bool restore_state(const std::string& dir, const LV2_Feature* const* feat) {
+        std::string file = std::filesystem::absolute(dir).string() + "/state.ttl";
+        if (!std::filesystem::exists(file)) {
+            fprintf(stderr, "No state in %s\n", dir.c_str());
+            return false;
+        }
+        LilvState* state = lilv_state_new_from_file(world, &um, nullptr, file.c_str());
+        if (!state) {
+            fprintf(stderr, "Failed to read state %s\n", file.c_str());
+            return false;
+        }
+        lilv_state_restore(state, instance, set_port_value, this, 0, feat);
+        lilv_state_free(state);
+        ui_needs_control_update->store(true);
+        ui_needs_initial_update->store(false);
+        return true;
+    }
+
+/****************************************************************
                 DEFAULT STATE save/load
 ****************************************************************/
 

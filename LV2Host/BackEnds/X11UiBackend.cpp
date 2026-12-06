@@ -51,7 +51,7 @@ bool X11UiBackend::create_ui(int w, int h) {
     long event_mask = StructureNotifyMask | ExposureMask;
 
     XSelectInput(display_, window_, event_mask);
-    XMapWindow(display_, window_);
+    if (!start_hidden_) XMapWindow(display_, window_);
 
     wm_delete_ = XInternAtom(display_, "WM_DELETE_WINDOW", False);
     wm_protocols = XInternAtom(display_, "WM_PROTOCOLS", False);
@@ -92,6 +92,17 @@ void X11UiBackend::embed_native(void* child) {
 
     if (XGetWMNormalHints(display_, plugin_window, &hints, &supplied)) {
         XSetWMNormalHints(display_, window_, &hints);
+    }
+
+    if (has_start_geo_) {
+        has_start_geo_ = false;
+        UiGeometry set;
+        if (x11geo::apply(display_, window_, start_geo_, &set)) {
+            // the plugin window follows, ConfigureNotify then sees no change
+            width_ = set.w;
+            height_ = set.h;
+            XResizeWindow(display_, plugin_window, set.w, set.h);
+        }
     }
 
     XFlush(display_);
@@ -148,8 +159,10 @@ void X11UiBackend::poll_events() {
         case ClientMessage:
             if ((Atom)ev.xclient.message_type == wm_protocols &&
                     (Atom)ev.xclient.data.l[0] == wm_delete_) {
-                if (window_ == ev.xclient.window)
-                    if (close_cb_) close_cb_();
+                if (window_ == ev.xclient.window) {
+                    set_window_visible(false);  // only hide, plugin keeps running
+                    if (self->exit_on_close) if (self->close_cb_) self->close_cb_();
+                }
             }
             break;
 

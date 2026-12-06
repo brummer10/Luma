@@ -63,7 +63,7 @@ public:
         return (uint32_t)events_.size();
     }
 
-    bool get_event(uint32_t i, MidiEvent& ev) override {
+    bool get_event(uint32_t i, DspMidiEvent& ev) override {
         if (i >= events_.size()) return false;
 
         auto& e = events_[i];

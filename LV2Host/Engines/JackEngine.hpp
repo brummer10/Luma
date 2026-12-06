@@ -18,6 +18,9 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
+#include <cstring>
+#include <mutex>
+#include <set>
 
 #include "IDspEngine.hpp"
 
@@ -25,6 +28,31 @@
         JACK Implementation for IDspEngine
             engine backend for Luma LV2 host
 ****************************************************************/
+
+/****************************************************************
+        JackClientRegistry - names of all JACK clients created by
+            Luma in this process. Thread safe, so the patchbay can
+            tell Luma's own clients from foreign ones.
+****************************************************************/
+
+class JackClientRegistry {
+public:
+    static void add(const std::string& n) {
+        std::lock_guard<std::mutex> l(mtx());
+        names().insert(n);
+    }
+    static void remove(const std::string& n) {
+        std::lock_guard<std::mutex> l(mtx());
+        names().erase(n);
+    }
+    static std::set<std::string> list() {
+        std::lock_guard<std::mutex> l(mtx());
+        return names();
+    }
+private:
+    static std::mutex& mtx() { static std::mutex m; return m; }
+    static std::set<std::string>& names() { static std::set<std::string> s; return s; }
+};
 
 class JackMidiBuffer final : public IMidiBuffer {
     void* buf = nullptr;
@@ -40,7 +68,7 @@ public:
         return jack_midi_get_event_count(buf);
     }
 
-    bool get_event(uint32_t index, MidiEvent& ev) override {
+    bool get_event(uint32_t index, DspMidiEvent& ev) override {
         jack_midi_event_t j;
         if (jack_midi_event_get(&j, buf, index))
             return false;
@@ -82,6 +110,7 @@ public:
 
 class JackEngine final : public IDspEngine {
     jack_client_t* client = nullptr;
+    std::string client_name;
     ProcessCallback callback = nullptr;
     void* userdata = nullptr;
 
@@ -101,6 +130,8 @@ public:
         client = jack_client_open(name.c_str(), JackNullOption, nullptr);
         if (!client) return false;
         jack_set_process_callback(client, jack_process, this);
+        client_name = jack_get_client_name(client);
+        JackClientRegistry::add(client_name);
         return true;
     }
 
@@ -116,8 +147,37 @@ public:
         if (!client) return;
 
         deactivate();
+        JackClientRegistry::remove(client_name);
+        client_name.clear();
         jack_client_close(client);
         client = nullptr;
+    }
+
+    std::string instance_name() const override { return client_name; }
+
+    // Connect the audio ports of this client to the physical ports, in
+    // order (in_1 <- first capture port, out_1 -> first playback port ...).
+    void autoconnect_physical() {
+        if (!client) return;
+        const std::string prefix = client_name + ":";
+        auto list = [&](unsigned long flags, bool ours) {
+            std::vector<std::string> v;
+            const char** p = jack_get_ports(client, nullptr, JACK_DEFAULT_AUDIO_TYPE, flags);
+            if (!p) return v;
+            for (const char** q = p; *q; ++q)
+                if ((std::strncmp(*q, prefix.c_str(), prefix.size()) == 0) == ours)
+                    v.push_back(*q);
+            jack_free(p);
+            return v;
+        };
+        auto cap = list(JackPortIsPhysical | JackPortIsOutput, false);
+        auto in  = list(JackPortIsInput, true);
+        for (size_t i = 0; i < cap.size() && i < in.size(); ++i)
+            jack_connect(client, cap[i].c_str(), in[i].c_str());
+        auto play = list(JackPortIsPhysical | JackPortIsInput, false);
+        auto out  = list(JackPortIsOutput, true);
+        for (size_t i = 0; i < play.size() && i < out.size(); ++i)
+            jack_connect(client, out[i].c_str(), play[i].c_str());
     }
 
     uint32_t sample_rate() const override {

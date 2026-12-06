@@ -10,6 +10,7 @@
 #pragma once
 
 #include "IUiBackend.hpp"
+#include "X11Geometry.hpp"
 #include "IHostUiBridge.hpp"
 
 #include "xwidgets.h"
@@ -39,6 +40,35 @@ public:
     void poll_events() override;
     void set_preset_name(const std::string pname) override;
     void* native_window() override {return (void*)container_->widget; }
+    void set_exit_on_close(bool v) override { exit_on_close = v; }
+
+    bool set_window_visible(bool v) override {
+        if (!window_ || !app) return false;
+        XLockDisplay(app->dpy);
+        if (v) widget_show_all(window_);
+        else   widget_hide(window_);
+        XFlush(app->dpy);
+        XUnlockDisplay(app->dpy);
+        visible_ = v;
+        return true;
+    }
+    int window_state() const override { return window_ ? (visible_ ? 1 : 0) : -1; }
+    void set_start_hidden(bool h) override { start_hidden_ = h; if (h) visible_ = false; }
+    void set_start_geometry(const UiGeometry& g) override {
+        start_geo_ = g; has_start_geo_ = true; geo_ = g; have_geo_ = true;
+    }
+    bool get_geometry(UiGeometry& g) const override {
+        if (window_ && app && visible_) {
+            UiGeometry l;
+            XLockDisplay(app->dpy);
+            bool ok = x11geo::query(app->dpy, window_->widget, l);
+            XUnlockDisplay(app->dpy);
+            if (ok) { g = l; return true; }
+        }
+        if (!have_geo_) return false;
+        g = geo_;
+        return true;
+    }
 
     void patch_set(const std::string, float) override {}
     void patch_set(const std::string, int) override {}
@@ -54,6 +84,11 @@ private:
     Atom wm_protocols = None;
     Xputty* app = nullptr;
     Widget_t* window_ = nullptr;
+    bool visible_ = true;
+    bool start_hidden_ = false;
+    bool exit_on_close = false;
+    UiGeometry start_geo_, geo_;       // geo_: last known while the window is visible
+    bool has_start_geo_ = false, have_geo_ = false;
     Widget_t* container_ = nullptr;
     Widget_t* header_ = nullptr;
     Widget_t* presets_ = nullptr;

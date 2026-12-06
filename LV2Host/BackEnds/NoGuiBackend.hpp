@@ -37,6 +37,7 @@ public:
     void finalize_window(const char*) override {}
     void set_preset_name(const std::string) override {};
     void* native_window() override { return nullptr; }
+    void set_exit_on_close(bool) override {}
 
     void set_close_callback(std::function<void()> cb) override {
         close_cb = std::move(cb);

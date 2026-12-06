@@ -443,11 +443,28 @@ bool InternalUiBackend::create_ui(int w, int h) {
     window_->parent_struct = this;
     window_->flags |= HIDE_ON_DELETE;
 
+    window_->func.configure_notify_callback = [] (void *w_, void* ) {
+        Widget_t *w = (Widget_t*)w_;
+        InternalUiBackend* self = static_cast<InternalUiBackend*>(w->parent_struct);
+        if (!self->window_ || !self->visible_) return;     // remember where the window is
+        UiGeometry l;
+        if (x11geo::query(self->app->dpy, w->widget, l)) { self->geo_ = l; self->have_geo_ = true; }
+    };
+
     window_->func.unmap_notify_callback = [] (void *w_, void* ) {
         Widget_t *w = (Widget_t*)w_;
         InternalUiBackend* self = static_cast<InternalUiBackend*>(w->parent_struct);
         if (!self->window_) return;
-        if (self->close_cb_) self->close_cb_();
+        // the window X (or the WM) only hides the GUI, the plugin keeps running.
+        // Closing the plugin is a separate action (HostActions::close_host).
+        self->visible_ = false;
+        if (self->exit_on_close) if (self->close_cb_) self->close_cb_();
+    };
+    window_->func.map_notify_callback = [] (void *w_, void* ) {
+        Widget_t *w = (Widget_t*)w_;
+        InternalUiBackend* self = static_cast<InternalUiBackend*>(w->parent_struct);
+        if (!self->window_) return;
+        self->visible_ = true;
     };
 
     header_ = create_widget(app, window_, 0, 0, w, 35);
@@ -525,7 +542,7 @@ bool InternalUiBackend::create_ui(int w, int h) {
     createController();
     std::string name = bridge->getPluginName();
     os_set_title(window_, name.c_str());
-    widget_show_all(window_);
+    if (!start_hidden_) widget_show_all(window_);
     XFlush(app->dpy);
     bridge->patch_get("");
     return true;
@@ -569,7 +586,11 @@ void InternalUiBackend::close_window() {
 }
 
 void InternalUiBackend::embed_native(void*) {
-    widget_show_all(window_);
+    if (has_start_geo_) {
+        x11geo::apply(app->dpy, window_->widget, start_geo_);
+        has_start_geo_ = false;
+    }
+    if (!start_hidden_) widget_show_all(window_);
     XFlush(app->dpy);
 }
 

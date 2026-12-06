@@ -206,6 +206,35 @@ If no plugin is specified or found, the **interactive browser** opens.
 
 ---
 
+# Luma as a plugin (VST3 and CLAP)
+
+Luma runs as an effect plugin in a DAW: the whole rack. The LV2 plugins are loaded
+and connected in the patchbay, which is the GUI of the plugin, embedded in the window
+of the host. The plugin has two audio channels and midi in and out; an empty rack
+passes the signal. What is loaded and connected is the state of the plugin: a Luma
+session, stored in the project of the host. The latency of the rack (the longest path)
+is reported to the host.
+
+The wrapper is [THAP](https://github.com/brummer10/THAP):
+
+```bash
+git submodule add https://github.com/brummer10/THAP THAP
+make                      # libxputty and Luma
+make -C LumaPlugin        # Luma.vst3 and Luma.clap in LumaPlugin/build
+make -C LumaPlugin install
+```
+
+Notes:
+
+- The GUIs of the plugins in the rack are their own windows, they stay hidden when a
+  project is loaded and open from the patchbay.
+- The files that plugins keep in a session (sound fonts, IRs) are part of the state:
+  a project with big files has a big state.
+- Every instance has its own rack. There is no JACK, the host runs the graph.
+- `tests/ClapHostTest.cpp` is a small CLAP host to test the plugin without a DAW.
+
+---
+
 # License
 
 BSD-3-Clause
