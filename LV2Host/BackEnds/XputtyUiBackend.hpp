@@ -42,6 +42,15 @@ public:
     void* native_window() override {return (void*)container_->widget; }
     void set_exit_on_close(bool v) override { exit_on_close = v; }
 
+    void set_transient_for(unsigned long owner) override {
+        owner_ = owner;
+        if (!window_ || !app) return;
+        XLockDisplay(app->dpy);
+        x11geo::set_transient(app->dpy, window_->widget, owner_);
+        XFlush(app->dpy);
+        XUnlockDisplay(app->dpy);
+    }
+
     bool set_window_visible(bool v) override {
         if (!window_ || !app) return false;
         XLockDisplay(app->dpy);
@@ -85,6 +94,7 @@ private:
     Xputty* app = nullptr;
     Widget_t* window_ = nullptr;
     bool visible_ = true;
+    unsigned long owner_ = 0;
     bool start_hidden_ = false;
     bool exit_on_close = false;
     UiGeometry start_geo_, geo_;       // geo_: last known while the window is visible

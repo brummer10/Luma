@@ -442,6 +442,7 @@ bool InternalUiBackend::create_ui(int w, int h) {
     window_ = create_window(app, DefaultRootWindow(app->dpy), 100, 100, w, h);
     window_->parent_struct = this;
     window_->flags |= HIDE_ON_DELETE;
+    if (owner_) x11geo::set_transient(app->dpy, window_->widget, owner_);
 
     window_->func.configure_notify_callback = [] (void *w_, void* ) {
         Widget_t *w = (Widget_t*)w_;

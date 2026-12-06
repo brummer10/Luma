@@ -65,6 +65,11 @@ public:
     // unmap, and the window stays on screen without content.
     virtual void set_start_hidden(bool) {}
 
+    // The window the plugin window stays above (WM_TRANSIENT_FOR): the top level
+    // window the patchbay is in. 0: none. May be called before create_ui() and
+    // again when the patchbay has moved to another window.
+    virtual void set_transient_for(unsigned long /*x11 window*/) {}
+
     // position and size of the window, false when it is not known (or the
     // backend can't tell)
     virtual bool get_geometry(UiGeometry&) const { return false; }

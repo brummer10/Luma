@@ -20,6 +20,9 @@
 #include "CmdParser.h"
 #include <thread>
 #include <chrono>
+#include <atomic>
+#include <csignal>
+#include <pthread.h>
 
 LumaApp luma;
 
@@ -32,27 +35,29 @@ evfunc lrelease;
 char **list = nullptr;
 int list_size = 0;
 
-// catch signals and exit clean
-void signal_handler (int sig) {
-    switch (sig) {
-        case SIGINT:
-        case SIGHUP:
-        case SIGTERM:
-        case SIGQUIT:
-            {
-                Widget_t* top = luma.top_window();
-                if (!top) break;
-                // not under XLockDisplay: the hosts close their JACK clients
-                // while we wait, and JACK clients may need the display
-                luma.mh.shutdown_all();
-                XLockDisplay(top->app->dpy);
-                quit(top);
-                XFlush(top->app->dpy);
-                XUnlockDisplay(top->app->dpy);
-            }
-        break;
-        default:
-        break;
+// Signals: SIGINT, SIGTERM, ... are blocked in every thread (see main()) and
+// taken by this thread with sigwait(). A signal handler must not wait for the
+// hosts or take the display lock, here we may.
+static Xputty* g_app = nullptr;
+static std::atomic<bool> g_sig_stop{false};
+static std::thread g_sig_thread;
+
+static void signal_thread(sigset_t set) {
+    int sig = 0;
+    if (sigwait(&set, &sig) != 0 || g_sig_stop.load()) return;   // SIGUSR1: leave
+    // not under XLockDisplay: the hosts close their JACK clients
+    // while we wait, and JACK clients may need the display
+    luma.mh.shutdown_all();
+    // the first window ends the main loop. Without any window (one plugin
+    // from the command line) closing the plugin window did it already.
+    Widget_t* top = luma.top_window();
+    if (top) {
+        XLockDisplay(top->app->dpy);
+        quit(top);
+        XFlush(top->app->dpy);
+        XUnlockDisplay(top->app->dpy);
+    } else if (g_app) {
+        g_app->run = false;
     }
 }
 
@@ -115,7 +120,7 @@ static void load_plugin(void* w_, void* ) {
     }
 }
 
-// load plugin button callback
+// load plugin double click callback
 static void load_plugin(void*, void*, void* ) {
     if (!loadPlugin()) {
         fprintf(stderr, "Failed to load plugin\n");
@@ -270,11 +275,17 @@ int main(int argc, char** argv)
     if (0 == XInitThreads())
         std::cerr << "Warning: XInitThreads() failed\n";
  
-    signal (SIGQUIT, signal_handler);
-    signal (SIGTERM, signal_handler);
-    signal (SIGHUP, signal_handler);
-    signal (SIGINT, signal_handler);
-   
+    // block the signals before any other thread exists, the threads inherit
+    // the mask. SIGUSR1 only wakes the signal thread on a normal exit.
+    sigset_t sigs;
+    sigemptyset(&sigs);
+    sigaddset(&sigs, SIGQUIT);
+    sigaddset(&sigs, SIGTERM);
+    sigaddset(&sigs, SIGHUP);
+    sigaddset(&sigs, SIGINT);
+    sigaddset(&sigs, SIGUSR1);
+    pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+
     CmdParser cmd;
 
     if (!cmd.parseCmdLine(argc, argv)) {
@@ -354,7 +365,13 @@ int main(int argc, char** argv)
     auto t2 = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration<double>( t2 - t1 ).count();
     std::cout << duration << " sec for " << luma.all_plugins.size() << " Plugins" << std::endl;
+    // signals which came in during the start are handled now
+    g_app = &app;
+    g_sig_thread = std::thread(signal_thread, sigs);
     main_run(&app);
+    g_sig_stop.store(true);
+    pthread_kill(g_sig_thread.native_handle(), SIGUSR1);
+    g_sig_thread.join();
     for (int i = 0; i < list_size; ++i) {
         delete[] list[i];
     }

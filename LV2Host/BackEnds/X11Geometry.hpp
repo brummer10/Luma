@@ -78,4 +78,39 @@ inline bool apply(Display* dpy, Window win, const UiGeometry& in, UiGeometry* ou
     return !fixed;
 }
 
+// The top level window of the application a window is in: the highest ancestor
+// the window manager manages (it has WM_STATE), not its frame and not the root.
+inline Window client_toplevel(Display* dpy, Window w) {
+    if (!dpy || !w) return 0;
+    const Atom wm_state = XInternAtom(dpy, "WM_STATE", True);
+    Window best = 0, cur = w;
+    for (int i = 0; i < 32 && cur; ++i) {
+        if (wm_state != None) {
+            Atom type = None;
+            int fmt = 0;
+            unsigned long n = 0, after = 0;
+            unsigned char* data = nullptr;
+            if (XGetWindowProperty(dpy, cur, wm_state, 0, 0, False, AnyPropertyType,
+                                   &type, &fmt, &n, &after, &data) == Success) {
+                if (data) XFree(data);
+                if (type != None) best = cur;
+            }
+        }
+        Window root = 0, parent = 0, *kids = nullptr;
+        unsigned int nk = 0;
+        if (!XQueryTree(dpy, cur, &root, &parent, &kids, &nk)) break;
+        if (kids) XFree(kids);
+        if (!parent || parent == root) { if (!best) best = cur; break; }
+        cur = parent;
+    }
+    return best;
+}
+
+// Keep win above owner (the window manager does it), owner 0: no relation.
+inline void set_transient(Display* dpy, Window win, unsigned long owner) {
+    if (!dpy || !win) return;
+    if (owner && (Window)owner != win) XSetTransientForHint(dpy, win, (Window)owner);
+    else XDeleteProperty(dpy, win, XInternAtom(dpy, "WM_TRANSIENT_FOR", False));
+}
+
 } // namespace x11geo

@@ -43,14 +43,20 @@ Audio processing backends implementing the `IDspEngine` interface.
 Engines/
  ├── JackEngine.hpp
  ├── InternalEngine.hpp
+ ├── InternalGraph.hpp
+ ├── PluginDriver.hpp
  └── DummyEngine.hpp
 ```
 
 - **JackEngine**  
   Real JACK audio backend.
 
-- **InternalEngine**  
-  Host-controlled processing engine.
+- **InternalEngine** / **InternalGraph**  
+  Host-controlled processing engine and the audio / midi graph it runs. Used by
+  `luma -i` and by the plugin version of Luma.
+
+- **PluginDriver**  
+  Lets a plugin host (VST3 / CLAP) drive the graph.
 
 - **DummyEngine**  
   Debug/testing engine without real audio.
@@ -64,6 +70,7 @@ LV2 UI backend implementations.
 ```
 BackEnds/
  ├── XputtyUiBackend
+ ├── InternalUiBackend
  ├── X11UiBackend
  ├── GTK2UiBackend
  ├── GTK2inX11UiBackend -> do not work!
@@ -74,6 +81,7 @@ BackEnds/
 Responsibilities:
 
 - creating plugin UIs
+- keeping the plugin window above the patchbay (`set_transient_for`)
 - event forwarding
 - resize handling
 - drag & drop support
@@ -124,8 +132,15 @@ Abstract interfaces used to decouple host components.
 InterFaces/
  ├── IDspEngine.hpp
  ├── IUiBackend.hpp
+ ├── HostActions.hpp
  └── IHostUiBridge.hpp
 ```
+
+`HostActions` is the registry of the running plugins of an application: the
+patchbay and the sessions use it to show / hide the GUI of a plugin, to close it and
+to save or restore its state, by the name of its engine instance. It also tells the
+plugin windows which window to stay above, and hides and restores the GUIs of all
+plugins when the patchbay goes away and comes back.
 
 These interfaces allow:
 

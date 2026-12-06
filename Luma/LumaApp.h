@@ -87,19 +87,11 @@ public:
     std::vector<InfoPair> current_presets;
     std::string find_uri;
 
-    LumaApp() {
-        reg_mtx();      // see reg()
-        reg();
-    }
+    LumaApp() = default;
     LumaApp(const LumaApp&) = delete;
     LumaApp& operator=(const LumaApp&) = delete;
 
     ~LumaApp() {
-        std::lock_guard<std::mutex> l(reg_mtx());
-        for (auto it = reg().begin(); it != reg().end();) {
-            if (it->second == this) it = reg().erase(it);
-            else ++it;
-        }
         for (int i = 0; i < dock_list_size; ++i) delete[] dock_list[i];
         delete[] dock_list;
     }
@@ -110,6 +102,7 @@ public:
         app = a;
         graph = std::move(g);
         patchbay.actions = &actions;
+        actions.owner_window = [this]() { return patchbay.toplevel_xid(); };
         session.actions = &actions;
         if (graph) patchbay.set_model(std::make_unique<InternalPatchbay>(graph));
 
@@ -143,25 +136,16 @@ public:
         return main_win ? main_win : (anchor ? anchor : patchbay.widget());
     }
 
-    // The application a widget belongs to (a button of the dock, the parent of a
-    // dialog, ...): found by the top level window it sits in.
+    // The application a widget belongs to. The widget that gets passed to a
+    // dialog (a button of the dock, a top level window) carries it in its
+    // private_struct, see register_top().
     static LumaApp* of(void* w_) {
-        Widget_t* w = (Widget_t*)w_;
-        for (int i = 0; w && i < 8; ++i) {
-            if (w->flags & IS_WINDOW) {
-                std::lock_guard<std::mutex> l(reg_mtx());
-                auto it = reg().find(w);
-                return it == reg().end() ? nullptr : it->second;
-            }
-            w = (Widget_t*)w->parent;
-        }
-        return nullptr;
+        return w_ ? (LumaApp*)((Widget_t*)w_)->private_struct : nullptr;
     }
 
     // a top level window of this application (main window, patchbay)
     void register_top(Widget_t* w) {
-        std::lock_guard<std::mutex> l(reg_mtx());
-        reg()[w] = this;
+        w->private_struct = this;
     }
 
     /************************************************************
@@ -394,13 +378,6 @@ private:
     evfunc dock_lrelease = nullptr;
     evfunc dock_entry_key = nullptr;
     std::string dialog_start;
-
-    // The registry of the top level windows. A function local static is destroyed
-    // in the reverse order of its construction. The constructor of LumaApp uses
-    // both once, so they are complete before a global LumaApp (the standalone) is
-    // and are destroyed after it: its destructor can still use them.
-    static std::mutex& reg_mtx() { static std::mutex m; return m; }
-    static std::map<Widget_t*, LumaApp*>& reg() { static std::map<Widget_t*, LumaApp*> r; return r; }
 
     void filter_into(std::vector<InfoPair>& out, const std::string& search) {
         out.clear();

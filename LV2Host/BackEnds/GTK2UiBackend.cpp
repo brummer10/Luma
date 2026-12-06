@@ -8,6 +8,8 @@
  */
 
 #include "GTK2UiBackend.hpp"
+#include "X11Geometry.hpp"
+#include <gdk/gdkx.h>
 
 /****************************************************************
     GTK2UiBackend.cpp - this is the GTK2 UI backend for Luma LV2 host
@@ -189,6 +191,7 @@ void Gtk2UiBackend::embed_native(void* widget) {
         if (gtk_window_get_resizable(GTK_WINDOW(window_)))
             gtk_window_resize(GTK_WINDOW(window_), start_geo_.w, start_geo_.h);
     }
+    apply_owner();
     if (!start_hidden_) gtk_widget_show_all(window_);
 }
 
@@ -204,8 +207,16 @@ void Gtk2UiBackend::finalize_window(const char* title) {
     }
 }
 
+void Gtk2UiBackend::apply_owner() {
+    if (!window_ || !owner_dirty_.exchange(false)) return;
+    gtk_widget_realize(window_);                 // the X window exists, it is not shown
+    GdkWindow* gw = gtk_widget_get_window(window_);
+    if (gw) x11geo::set_transient(GDK_WINDOW_XDISPLAY(gw), GDK_WINDOW_XID(gw), owner_.load());
+}
+
 void Gtk2UiBackend::poll_events() {
     if (!window_) return;
+    apply_owner();
     int want = want_visible_.exchange(-1);
     if (want == 1) gtk_widget_show_all(window_);
     else if (want == 0) gtk_widget_hide(window_);

@@ -19,6 +19,10 @@ It is capable of running real-world LV2 plugins while remaining small enough to 
 - LV2 UI frontend support
 - shared UI + worker threads
 - preset + state support
+- **patchbay**: connect the plugins (and other JACK clients) with the mouse
+- **sessions**: save and restore all plugins, their state and the connections
+- **internal engine**: all plugins in one JACK client, with an internal graph
+- **runs as VST3 and CLAP plugin**: a whole rack in a DAW
 - headless terminal mode
 - debug mode with dummy engine
 
@@ -66,7 +70,9 @@ Instead it remains a **small LV2 laboratory** where the interaction between host
 - Shared UI thread for all plugin UIs
 - Proper LV2 feature negotiation
 - Graceful shutdown handling
-- Signal-safe exit
+- Signal-safe exit: SIGINT, SIGTERM, SIGHUP and SIGQUIT are blocked in all threads
+  and taken by a thread of their own (`sigwait`), which closes the plugins in order
+  and ends the main loop. No work is done in a signal handler.
 
 ---
 
@@ -88,6 +94,9 @@ Capabilities:
 - UI idle interface support
 - Event forwarding
 - Headless operation
+
+The windows of the plugin UIs stay above the patchbay window (`WM_TRANSIENT_FOR`).
+This also holds when the patchbay is embedded in the window of a DAW.
 
 The **NO-GUI mode** allows plugins to run entirely in the terminal, which is useful for:
 
@@ -116,6 +125,52 @@ Luma supports many real-world LV2 extensions:
 
 ---
 
+## Patchbay
+
+The patchbay shows the JACK graph (or the internal graph, see below) as nodes with
+inputs on the left and outputs on the right.
+
+- drag from a port to a compatible port to connect, right click on a cable to disconnect
+- drag a node to move it, drag the background to pan, the wheel zooms
+- double click on the header of a Luma node: show / hide the GUI of the plugin
+- right click on the header of a Luma node: menu (show / hide GUI, close plugin)
+- `A`: show all JACK clients / only Luma and the system ports
+- `R`: reset the layout, `P`: show / hide the plugin dock, `Esc`: hide the window
+- the dock at the bottom holds the plugin list with a search entry and the session
+  buttons; a right click on the background opens the session menu (open, save, save as)
+
+Open it with `-b`. In the standalone it is the main window: closing it ends Luma.
+
+---
+
+## Sessions
+
+A session is a directory:
+
+```
+session.json          the plugins, the connections and the view of the patchbay
+plugins/<name>/       the LV2 state of every plugin (state.ttl and the files it refers to)
+```
+
+It stores every running plugin with its complete LV2 state, the connections of the
+graph and the view of the patchbay, including whether the GUI of a plugin was
+visible and where its window was. Loading a session starts the plugins again,
+restores their state and connects them. Load one at start with `-s <dir>`, or from
+the patchbay.
+
+---
+
+## Internal Engine
+
+With `-i` Luma opens one JACK client with an internal audio and midi graph. The
+plugins are connected to each other in the patchbay, the JACK server only sees the
+one client. Without `-i` every plugin is a JACK client of its own.
+
+The internal engine is also what runs in the plugin version of Luma, with the
+difference that the host runs the graph and there is no JACK.
+
+---
+
 ## Debug Mode
 
 Luma includes a dedicated **debug build** using a **DummyEngine**.
@@ -140,11 +195,13 @@ This makes Luma useful as:
 # Requirements
 
 - Linux
-- JACK
+- JACK (not needed by the VST3 / CLAP plugin)
 - X11
+- Cairo
 - GTK2 (optional for GTK-based UIs)
 - Lilv
-- libxputty (included)
+- libxputty (git submodule)
+- THAP (git submodule, the VST3 / CLAP wrapper, only for the plugin)
 - C++17 compatible compiler
 
 Example installation (Debian / Ubuntu):
@@ -154,10 +211,19 @@ sudo apt install \
     libjack-jackd2-dev \
     liblilv-dev \
     libx11-dev \
+    libcairo2-dev \
     libgtk2.0-dev \
     pkg-config
 ```
 # Building
+
+The repository has two submodules (libxputty and THAP). Clone it with them:
+
+    git clone --recurse-submodules https://github.com/brummer10/Luma
+
+or, in an existing clone:
+
+    git submodule update --init
 
 Luma provides several build targets.
 
@@ -165,7 +231,21 @@ Luma provides several build targets.
 
     make
 
-Builds Luma with the **libxputty based LV2 UI frontend**.
+Builds Luma with the **libxputty based LV2 UI frontend**, and the **VST3 and CLAP
+plugin** (see below).
+
+### Plugins only
+
+    make vst3
+    make clap
+
+### Install
+
+    make install            # the VST3 and the CLAP plugin
+    make install-vst3       # to ~/.vst3
+    make install-clap       # to ~/.clap
+
+The standalone has no install target yet.
 
 ---
 
@@ -204,6 +284,23 @@ or launch a plugin directly:
 
 If no plugin is specified or found, the **interactive browser** opens.
 
+Options:
+
+| Option | |
+|---|---|
+| `-u, --uri <name>` | plugin URI or name to load |
+| `-p, --preset <name>` | preset URI or label to load (after `-u`) |
+| `-b, --patchbay` | open the patchbay window at start |
+| `-s, --session <dir>` | load the session in `<dir>` at start |
+| `-i, --internal` | use the internal engine: one JACK client with an internal graph |
+| `-h, --help` | print the help and exit |
+
+`-b`, `-s` and `-i` are not available in the NO-GUI build (yet).
+
+Luma ends when the last plugin is closed (several plugins from the command line or a
+session), when the window of a single plugin started with `-u` is closed, or when
+the patchbay or the main window is closed. SIGINT and SIGTERM end it cleanly.
+
 ---
 
 # Luma as a plugin (VST3 and CLAP)
@@ -218,20 +315,38 @@ is reported to the host.
 The wrapper is [THAP](https://github.com/brummer10/THAP):
 
 ```bash
-git submodule add https://github.com/brummer10/THAP THAP
-make                      # libxputty and Luma
-make -C LumaPlugin        # Luma.vst3 and Luma.clap in LumaPlugin/build
-make -C LumaPlugin install
+git submodule update --init   # libxputty and THAP
+make                          # Luma and the plugins (Luma.vst3 and Luma.clap in LumaPlugin/build)
+make vst3                     # only the VST3 plugin, make clap: only the CLAP plugin
+make install                  # to ~/.vst3 and ~/.clap (make install-vst3, make install-clap)
 ```
 
 Notes:
 
 - The GUIs of the plugins in the rack are their own windows, they stay hidden when a
-  project is loaded and open from the patchbay.
+  project is loaded and open from the patchbay. They stay above the patchbay.
+- When the host closes or hides the window of the plugin, the GUIs of the plugins that
+  were visible are hidden with it (the plugins keep running), and they come back when
+  the window of the plugin is shown again.
+- Several instances of Luma can run in one host, each with its own rack.
 - The files that plugins keep in a session (sound fonts, IRs) are part of the state:
   a project with big files has a big state.
 - Every instance has its own rack. There is no JACK, the host runs the graph.
 - `tests/ClapHostTest.cpp` is a small CLAP host to test the plugin without a DAW.
+
+---
+
+# Tests
+
+The tests are in `tests/`. The build line of each one is in the head of its file.
+
+| Test | |
+|---|---|
+| `SessionTest.cpp` | the JSON parser and the session file |
+| `PluginStateTest.cpp` | a session directory as the state block of the plugin |
+| `InternalGraphTest.cpp` | the internal graph and engine, headless (add `-fsanitize=address,undefined` or `-fsanitize=thread`) |
+| `ClapHostTest.cpp` | the CLAP plugin in a minimal host: audio, midi, state, latency, and with `LUMA_GUI=1` the editor |
+| `MakeStateBlob.cpp` | makes the state block for `ClapHostTest` from a session directory |
 
 ---
 

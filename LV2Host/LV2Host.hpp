@@ -138,6 +138,10 @@ public:
 
     bool initUi() {
         select_backend_for_plugin();
+        {
+            const unsigned long owner = actions_->owner();   // stay above the patchbay
+            for (auto& b : available_backends) b->set_transient_for(owner);
+        }
         if (start_hidden)
             for (auto& b : available_backends) b->set_start_hidden(true);
         if (has_start_geo)
@@ -162,8 +166,9 @@ public:
         HostActions::Entry e;
         e.toggle_ui = [this]() {
             if (!backend) return;
-            backend->set_window_visible(backend->window_state() != 1);
+            set_gui_visible(backend->window_state() != 1);
         };
+        e.show_ui = [this](bool v) { set_gui_visible(v); };
         e.ui_state = [this]() { return backend ? backend->window_state() : -1; };
         e.ui_geometry = [this](int& x, int& y, int& w, int& h) {
             UiGeometry g;
@@ -176,6 +181,14 @@ public:
         e.save_state = [this](const std::string& dir) { return save_state(dir, feat_); };
         e.restore_state = [this](const std::string& dir) { return restore_state(dir, feat_); };
         actions_->add(action_name, std::move(e));
+    }
+
+    // The patchbay may have moved to another window since the GUI was made:
+    // look again where it is before the GUI is shown.
+    void set_gui_visible(bool v) {
+        if (!backend) return;
+        if (v) backend->set_transient_for(actions_->owner());
+        backend->set_window_visible(v);
     }
 
     void unregister_host_actions() {

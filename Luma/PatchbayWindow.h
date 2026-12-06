@@ -27,6 +27,7 @@
 #endif
 #include "PatchbayModel.h"
 #include "HostActions.hpp"
+#include "X11Geometry.hpp"
 
 #include "xwidgets.h"
 #include <X11/keysym.h>
@@ -122,6 +123,21 @@ public:
     void set_main_window(bool m) { main_win_ = m; if (win && m) win->flags &= ~HIDE_ON_DELETE; }
 
     Widget_t* widget() const { return win; }
+
+    // The top level window the patchbay is in (standalone: its own, plugin: the
+    // window of the host). The GUIs of the plugins stay above it. 0 as long as
+    // it is not on the screen: nothing can be above a window that isn't there.
+    unsigned long toplevel_xid() const {
+        if (!win) return 0;
+        Display* d = win->app->dpy;
+        Window top = 0;
+        XLockDisplay(d);
+        XWindowAttributes a;
+        if (XGetWindowAttributes(d, win->widget, &a) && a.map_state == IsViewable)
+            top = x11geo::client_toplevel(d, win->widget);
+        XUnlockDisplay(d);
+        return (unsigned long)top;
+    }
 
     // The window is a child of a window of the host (the plugin). Like the main
     // window: nobody closes it, Esc doesn't hide it. Before show().

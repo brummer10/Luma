@@ -51,6 +51,7 @@ bool X11UiBackend::create_ui(int w, int h) {
     long event_mask = StructureNotifyMask | ExposureMask;
 
     XSelectInput(display_, window_, event_mask);
+    if (owner_) x11geo::set_transient(display_, window_, owner_);
     if (!start_hidden_) XMapWindow(display_, window_);
 
     wm_delete_ = XInternAtom(display_, "WM_DELETE_WINDOW", False);

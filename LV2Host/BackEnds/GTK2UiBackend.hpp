@@ -43,6 +43,12 @@ public:
 
     bool close_window_first() const override { return true; }
 
+    // applied in poll_events(), GTK is used from one thread only
+    void set_transient_for(unsigned long owner) override {
+        owner_.store(owner);
+        owner_dirty_.store(true);
+    }
+
     bool set_window_visible(bool v) override {
         if (!window_) return false;
         want_visible_.store(v ? 1 : 0);     // applied in poll_events()
@@ -74,7 +80,10 @@ private:
     static gboolean on_delete(GtkWidget*, GdkEvent*, gpointer);
     static void on_destroy(GtkWidget*, gpointer data);
     void refreshPresets();
+    void apply_owner();
     GtkWidget* window_ = nullptr;
+    std::atomic<unsigned long> owner_{0};
+    std::atomic<bool> owner_dirty_{false};
     std::atomic<int>  want_visible_{-1};
     std::atomic<bool> visible_{true};
     bool start_hidden_ = false;

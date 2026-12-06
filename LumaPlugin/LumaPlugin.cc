@@ -172,14 +172,23 @@ public:
     void startGui(WindowHandle parent) override { openGui((unsigned long)(uintptr_t)parent); }
 
     void showGui() override {
-        if (x_ready_) app_->patchbay.show(&xapp_);
+        if (!x_ready_) return;
+        app_->patchbay.show(&xapp_);
+        restore_pending_.store(true);
     }
 
-    void hideGui() override { app_->patchbay.hide(); }
+    // the plugin GUIs go with the patchbay, the plugins keep running
+    void hideGui() override {
+        restore_pending_.store(false);
+        app_->patchbay.hide();
+        app_->actions.hide_uis();
+    }
 
     // The host takes the window away: the child window must not be destroyed
     // with it.
     void quitGui() override {
+        restore_pending_.store(false);
+        app_->actions.hide_uis();
         if (!app_->patchbay.widget()) return;
         app_->patchbay.hide();
         app_->patchbay.reparent(0);
@@ -213,6 +222,7 @@ private:
     Widget_t* anchor_ = nullptr;
     std::thread x_thread_;
     std::atomic<bool> x_run_{false};
+    std::atomic<bool> restore_pending_{false};  // plugin GUIs come back when the patchbay is on the screen
 
     /************************************************************
         the engine
@@ -300,9 +310,20 @@ private:
             struct pollfd p;
             p.fd = ConnectionNumber(xapp_.dpy);
             p.events = POLLIN;
+            int restore_wait = 0;
             while (x_run_.load()) {
                 poll(&p, 1, 15);
                 run_embedded(&xapp_);
+                // The host maps its window after it has asked for ours: the GUIs
+                // of the plugins have to wait until the patchbay is there, to get
+                // above it. Not longer than about 3 seconds.
+                if (restore_pending_.load()) {
+                    if (app_->patchbay.toplevel_xid() || ++restore_wait >= 200) {
+                        restore_pending_.store(false);
+                        restore_wait = 0;
+                        app_->actions.restore_uis();
+                    }
+                }
             }
         });
         return true;
@@ -326,6 +347,7 @@ private:
             app_->patchbay.reparent(parent);
         }
         app_->patchbay.show(&xapp_);
+        restore_pending_.store(true);
     }
 };
 

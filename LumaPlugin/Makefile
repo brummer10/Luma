@@ -37,6 +37,12 @@ SOURCES := LumaPlugin.cc $(wildcard ../Luma/*.h ../Luma/*.cc ../LV2Host/*.hpp ..
 
 all: vst3 clap
 
+nogui:
+	@:
+
+debug:
+	@:
+
 vst3: $(VST3_TARGET)
 
 $(VST3_TARGET): vst3/LumaVST3.cpp $(SOURCES)

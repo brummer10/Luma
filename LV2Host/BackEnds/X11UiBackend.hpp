@@ -50,6 +50,15 @@ public:
     void* native_window() override {return (void*)window_; }
     void set_exit_on_close(bool v) override { exit_on_close = v; }
 
+    void set_transient_for(unsigned long owner) override {
+        owner_ = owner;
+        if (!display_ || !window_) return;
+        XLockDisplay(display_);
+        x11geo::set_transient(display_, window_, owner_);
+        XFlush(display_);
+        XUnlockDisplay(display_);
+    }
+
     bool set_window_visible(bool v) override {
         if (!display_ || !window_) return false;
         XLockDisplay(display_);
@@ -96,6 +105,7 @@ private:
     Display* display_ = nullptr;
     Window window_ = 0;
     bool visible_ = true;
+    unsigned long owner_ = 0;
     bool start_hidden_ = false;
     bool exit_on_close = false;
     UiGeometry start_geo_, geo_;       // geo_: last known while the window is visible

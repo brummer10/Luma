@@ -32,6 +32,7 @@ class HostActions {
 public:
     struct Entry {
         std::function<void()> toggle_ui;   // show/hide the plugin GUI
+        std::function<void(bool)> show_ui; // show (true) or hide the plugin GUI
         std::function<int()>  ui_state;    // -1 not supported, 0 hidden, 1 visible
         std::function<bool(int&, int&, int&, int&)> ui_geometry;   // x, y, w, h of the GUI window
         std::function<void()> close_host;  // end the plugin instance
@@ -40,6 +41,45 @@ public:
         std::function<bool(const std::string&)> restore_state;  // state from a directory
         unsigned seq = 0;                  // registration order
     };
+
+    // The top level window the plugin GUIs stay above (the one the patchbay is
+    // in), 0: none. Set once by the owner of the registry, asked when a GUI is
+    // created or shown, as the patchbay window can move (plugin: the host).
+    std::function<unsigned long()> owner_window;
+    unsigned long owner() { return owner_window ? owner_window() : 0; }
+
+    // Hide the GUIs of all plugins (the patchbay goes away, the plugins keep
+    // running) and remember which were visible, for restore_uis(). Hiding twice
+    // keeps what was remembered. Returns the number of GUIs hidden now.
+    int hide_uis() {
+        std::lock_guard<std::mutex> l(mtx());
+        int n = 0;
+        for (auto& kv : entries()) {
+            Entry& e = kv.second;
+            if (e.show_ui && e.ui_state && e.ui_state() == 1) {
+                e.show_ui(false);
+                if (std::find(hidden_.begin(), hidden_.end(), kv.first) == hidden_.end())
+                    hidden_.push_back(kv.first);
+                ++n;
+            }
+        }
+        return n;
+    }
+
+    // Show the GUIs again that hide_uis() has hidden (the patchbay is back).
+    // Plugins that were closed meanwhile, or whose GUI is visible again, are skipped.
+    int restore_uis() {
+        std::lock_guard<std::mutex> l(mtx());
+        int n = 0;
+        for (auto& name : hidden_) {
+            auto it = entries().find(name);
+            if (it == entries().end()) continue;
+            Entry& e = it->second;
+            if (e.show_ui && e.ui_state && e.ui_state() == 0) { e.show_ui(true); ++n; }
+        }
+        hidden_.clear();
+        return n;
+    }
 
     void add(const std::string& name, Entry e) {
         std::lock_guard<std::mutex> l(mtx());
@@ -146,6 +186,7 @@ private:
     std::mutex mtx_;
     unsigned counter_ = 0;
     std::map<std::string, Entry> entries_;
+    std::vector<std::string> hidden_;   // GUIs hide_uis() has hidden
 
     std::mutex& mtx() { return mtx_; }
     unsigned& counter() { return counter_; }
