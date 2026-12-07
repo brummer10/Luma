@@ -1,7 +1,20 @@
 
+# check if user is root
+user = $(shell whoami)
+
+NAME = Luma
+EXEC_NAME  = $(shell echo $(NAME) | tr A-Z a-z)
+
+PREFIX ?= /usr
+BIN_DIR ?= $(PREFIX)/bin
+SHARE_DIR ?= $(PREFIX)/share
+DESKAPPS_DIR ?= $(SHARE_DIR)/applications
+PIXMAPS_DIR ?= $(SHARE_DIR)/pixmaps
+
 LIB_DIR   := ../libxputty/libxputty/
 HEADER_DIR := $(LIB_DIR)include/
 BUILD_DIR   := ../build
+RESOURCES_DIR :=./Resources/
 RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 
 CXX      := g++
@@ -26,6 +39,8 @@ else
 	XPUTTY := -L. $(LIB_DIR)libxputty.a
     # GTK2 auto-detect (only if not clean and not nogui)
     ifeq (,$(findstring clean,$(MAKECMDGOALS)))
+    ifeq (,$(findstring install,$(MAKECMDGOALS)))
+    ifeq (,$(findstring uninstall,$(MAKECMDGOALS)))
         GTK2_FOUND := $(shell pkg-config --exists gtk+-2.0 && echo 1)
         ifeq ($(GTK2_FOUND),1)
             $(info $(blue)GTK2 found — enabling GTK support $(reset))
@@ -34,6 +49,8 @@ else
         else
             $(info $(red)GTK2 not found — building X11 only $(reset))
         endif
+    endif
+    endif
     endif
 endif
 
@@ -49,17 +66,6 @@ LDFLAGS  := -ldl -lm
 all: $(TARGET)
 
 nogui: clean all
-
-vst3:
-	@:
-install-vst3:
-	@:
-clap:
-	@:
-install-clap:
-	@:
-install:
-	@:
 
 $(TARGET): $(OBJ)
 	mkdir -p $(BUILD_DIR)
@@ -77,4 +83,42 @@ debug: clean all
 clean:
 	rm -f $(TARGET) $(OBJ) $(DEP) ./NoGui/main.d ./NoGui/main.o 
 
-.PHONY: all clean debug nogui
+vst3:
+	@:
+install-vst3:
+	@:
+clap:
+	@:
+install-clap:
+	@:
+
+install :
+ifneq ("$(wildcard ./$(BUILD_DIR))","")
+  ifeq ($(user),root)
+	@$(B_ECHO) "Install Luma$(reset)"
+	$(QUIET)mkdir -p $(DESTDIR)$(BIN_DIR)
+	$(QUIET)cp ./$(BUILD_DIR)/$(EXEC_NAME) $(DESTDIR)$(BIN_DIR)/$(EXEC_NAME)
+	$(QUIET)mkdir -p $(DESTDIR)$(DESKAPPS_DIR)
+	$(QUIET)cp $(NAME).desktop $(DESTDIR)$(DESKAPPS_DIR)
+	$(QUIET)mkdir -p $(DESTDIR)$(PIXMAPS_DIR)
+	$(QUIET)cp $(RESOURCES_DIR)$(NAME).svg $(DESTDIR)$(PIXMAPS_DIR)
+	$(QUIET)update-desktop-database || true
+	@$(B_ECHO) "=================== DONE =======================$(reset)"
+  else
+	@$(B_ECHO) "Install Luma standalone skipped$(reset)"
+  endif
+else
+	@$(B_ECHO) ". . , you must build first$(reset)"
+endif
+
+uninstall :
+ifeq ($(user),root)
+	@rm -rf $(DESTDIR)$(BIN_DIR)/$(EXEC_NAME)
+	@rm -rf $(DESTDIR)$(DESKAPPS_DIR)/$(NAME).desktop
+	@rm -rf $(DESTDIR)$(PIXMAPS_DIR)/$(NAME).svg
+	@rm -rf $(DESTDIR)$(PIXMAPS_DIR)/$(NAME).png
+	@rm -rf $(addprefix $(SHARE_DIR)/, $(MSGOBJS))
+	@$(B_ECHO) "=================== DONE =======================$(reset)"
+endif
+
+.PHONY: all clean debug nogui install uninstall

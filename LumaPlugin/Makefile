@@ -6,6 +6,9 @@
 PLUGIN_NAME := Luma
 ARCH        := $(shell uname -m)-linux
 
+# check if user is root
+user = $(shell whoami)
+
 CXX      ?= g++
 LIB_DIR  := ../libxputty/libxputty/
 THAP_DIR := ../THAP
@@ -62,10 +65,20 @@ clean:
 
 install: install-vst3 install-clap
 
+uninstall:
+	@rm -rf  $(HOME)/.vst3/$(PLUGIN_NAME).vst3
+	@rm -rf  $(HOME)/.clap/$(PLUGIN_NAME).clap
+
 install-vst3: $(VST3_TARGET)
+  ifneq ($(user),root)
+	@$(B_ECHO) "Install $(PLUGIN_NAME).vst3$(reset)"
 	mkdir -p $(HOME)/.vst3
 	cp -r $(VST3_BUNDLE) $(HOME)/.vst3/
+  endif
 
 install-clap: $(CLAP_TARGET)
+  ifneq ($(user),root)
+	@$(B_ECHO) "Install $(PLUGIN_NAME).clap$(reset)"
 	mkdir -p $(HOME)/.clap
 	cp $(CLAP_TARGET) $(HOME)/.clap/
+  endif

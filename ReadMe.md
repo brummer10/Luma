@@ -245,7 +245,7 @@ plugin** (see below).
     make install-vst3       # to ~/.vst3
     make install-clap       # to ~/.clap
 
-The standalone has no install target yet.
+    sudo make install       # the stand-alone to /bin
 
 ---
 
@@ -316,7 +316,7 @@ The wrapper is [THAP](https://github.com/brummer10/THAP):
 
 ```bash
 git submodule update --init   # libxputty and THAP
-make                          # Luma and the plugins (Luma.vst3 and Luma.clap in LumaPlugin/build)
+make                          # Luma and the plugins (Luma.vst3 and Luma.clap in ./build)
 make vst3                     # only the VST3 plugin, make clap: only the CLAP plugin
 make install                  # to ~/.vst3 and ~/.clap (make install-vst3, make install-clap)
 ```
