@@ -13,7 +13,10 @@
 #include <jack/jack.h>
 #include <jack/midiport.h>
 
+#include <atomic>
+#include <cstdio>
 #include <memory>
+#include <mutex>
 #include <functional>
 #include <string>
 #include <vector>
@@ -114,9 +117,19 @@ class JackEngine final : public IDspEngine {
     ProcessCallback callback = nullptr;
     void* userdata = nullptr;
     bool active = false;
+    std::atomic<bool> server_down{false};   // the server is gone, see shutdown_cb()
     // the ports of this client, they are unregistered before the client is closed
     std::mutex ports_mtx;
     std::vector<jack_port_t*> ports;
+
+    // The server went away. We must not call JACK from here, close() knows.
+    static void shutdown_cb(void* arg) {
+        auto* self = static_cast<JackEngine*>(arg);
+        self->server_down.store(true);
+        std::fprintf(stderr, "Luma: the JACK server is gone\n");
+        auto cb = on_server_shutdown;
+        if (cb) cb();
+    }
 
     static int jack_process(jack_nframes_t n, void* arg) {
         auto* self = static_cast<JackEngine*>(arg);
@@ -125,6 +138,11 @@ class JackEngine final : public IDspEngine {
     }
 
 public:
+    // Called when the JACK server goes away (it quits, or kicks the client out), from a
+    // JACK thread, not a realtime one. Set it once, before an engine is opened. Only
+    // the program knows what to do: it should end, Luma sends itself SIGTERM.
+    static inline std::function<void()> on_server_shutdown;
+
     ~JackEngine() override {
         close();
     }
@@ -134,6 +152,7 @@ public:
         client = jack_client_open(name.c_str(), JackNullOption, nullptr);
         if (!client) return false;
         jack_set_process_callback(client, jack_process, this);
+        jack_on_shutdown(client, shutdown_cb, this);
         client_name = jack_get_client_name(client);
         JackClientRegistry::add(client_name);
         return true;
@@ -148,7 +167,7 @@ public:
 
     // once is enough, the graph and close() both ask for it
     void deactivate() override {
-        if (client && active) jack_deactivate(client);
+        if (client && active && !server_down.load()) jack_deactivate(client);
         active = false;
     }
 
@@ -158,10 +177,9 @@ public:
         deactivate();                       // no realtime thread after this
         JackClientRegistry::remove(client_name);
         client_name.clear();
-        {
+        if (!server_down.load()) {      // nobody to talk to when the server is gone
             // Unregister the ports ourselves, before the client goes. The libjack of
-            // PipeWire frees the buffers of the ports in jack_client_close(), and
-            // aborted there once with a double free.
+            // PipeWire frees the buffers of the ports in jack_client_close()
             std::lock_guard<std::mutex> l(ports_mtx);
             for (jack_port_t* p : ports) jack_port_unregister(client, p);
             ports.clear();

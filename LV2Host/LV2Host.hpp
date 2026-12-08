@@ -30,6 +30,7 @@
 #include <lv2/data-access/data-access.h>
 #include <lv2/port-props/port-props.h>
 
+#include <algorithm>
 #include <dlfcn.h>
 #include <unistd.h>
 
@@ -815,7 +816,7 @@ private:
     bool init_engine() {
         if (!engine->open(plugin_name)) return false;
 
-        max_block_length = engine->buffer_size();
+        max_block_length = std::max(engine->buffer_size(), MAX_BLOCK_LENGTH);
         engine->set_process_callback(&LV2Host::process_wrapper,this);
         return true;
     }

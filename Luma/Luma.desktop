@@ -6,7 +6,6 @@ Comment=LV2 Host
 Exec=luma
 Icon=Luma
 Categories=AudioVideo;Audio;Midi;
-MimeType=audio/x-midi
 Terminal=false
 X-NSM-Capable=false
 X-NSM-Exec=luma

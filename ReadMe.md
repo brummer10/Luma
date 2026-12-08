@@ -245,11 +245,19 @@ plugin** (see below).
 
 ### Install
 
-    make install            # print info only
-    make install-vst3       # to ~/.vst3
-    make install-clap       # to ~/.clap
+    make install                   # only prints how to install what
+    make install-vst3              # the VST3 plugin to ~/.vst3 (as root: /usr/lib/vst3)
+    make install-clap              # the CLAP plugin to ~/.clap (as root: /usr/lib/clap)
+    sudo make install-standalone   # the stand-alone, see below
+    make uninstall                 # removes it again (as the same user)
 
-    sudo make install       # the stand-alone to /bin
+Build first with `make`, the install targets only copy. The stand-alone goes to
+`/usr/bin/luma`, with the two desktop entries (*Luma*, and *Luma-Patchbay*, which
+starts `luma -b -i`) and the icon to `/usr/share`. `PREFIX` (default `/usr`) and
+`DESTDIR` are supported, for example for a package or for `/usr/local`:
+
+    sudo make PREFIX=/usr/local install-standalone
+    make DESTDIR=/tmp/pkg install-standalone
 
 ---
 
@@ -321,9 +329,10 @@ The wrapper is [THAP](https://github.com/brummer10/THAP):
 
 ```bash
 git submodule update --init   # libxputty and THAP
-make                          # Luma and the plugins (Luma.vst3 and Luma.clap in ./build)
+make                          # Luma and the plugins (Luma.vst3 and Luma.clap in ./bin)
 make vst3                     # only the VST3 plugin, make clap: only the CLAP plugin
-make install-vst3             # to ~/.vst3 and ~/.clap (make install-vst3, make install-clap)
+make install-vst3             # to ~/.vst3 (as root: /usr/lib/vst3)
+make install-clap             # to ~/.clap (as root: /usr/lib/clap)
 ```
 
 Notes:

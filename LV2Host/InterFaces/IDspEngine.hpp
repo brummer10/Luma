@@ -13,6 +13,12 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <cstdint>
+
+// The block size the plugins are told as bufsz:maxBlockLength, whatever the engine
+// runs with now. An engine may change its block size while the plugins run (PipeWire
+// does), it has to stay below this. The engine's own size counts if it is larger.
+inline constexpr uint32_t MAX_BLOCK_LENGTH = 8192;
 
 /****************************************************************
     IDspEngine.hpp - define a engine backend for Luma LV2 host

@@ -6,7 +6,6 @@ Comment=LV2 Patchbay
 Exec=luma -b -i
 Icon=Luma
 Categories=AudioVideo;Audio;Midi;
-MimeType=audio/x-midi
 Terminal=false
 X-NSM-Capable=false
 X-NSM-Exec=luma -b -i

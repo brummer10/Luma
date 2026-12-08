@@ -191,7 +191,7 @@ public:
         std::map<std::string, uint32_t> latency;    // per plugin, samples
         uint32_t sample_rate = 0;
         uint32_t buffer_size = 0;   // frames per cycle now (the driver may change it)
-        uint32_t block_limit = 0;   // the block size the plugins were told
+        uint32_t block_limit = 0;   // the block size the plugins were told (at least)
     };
 
     // called after every change of the graph, never from the realtime
@@ -414,7 +414,7 @@ public:
         std::lock_guard<std::mutex> l(mtx_);
         s.sample_rate = sr_;
         s.buffer_size = live_bs_.load(std::memory_order_relaxed);
-        s.block_limit = bs_;
+        s.block_limit = std::max(bs_, MAX_BLOCK_LENGTH);
         for (auto& n : nodes_) {
             if (!n->is_system) s.latency[n->name] = n->latency.load(std::memory_order_relaxed);
             for (auto& p : n->ports)

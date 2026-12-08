@@ -9,10 +9,10 @@ ARCH        := $(shell uname -m)-linux
 # check if user is root
 user = $(shell whoami)
 ifeq ($(user),root)
-  CLAP_INSTAL_DIR = /usr/lib/clap
+  CLAP_INSTALL_DIR = /usr/lib/clap
   VST3_INSTALL_DIR = /usr/lib/vst3
 else 
-  CLAP_INSTAL_DIR = $(HOME)/.clap
+  CLAP_INSTALL_DIR = $(HOME)/.clap
   VST3_INSTALL_DIR = $(HOME)/.vst3
 endif
 

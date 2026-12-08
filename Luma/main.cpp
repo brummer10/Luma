@@ -288,6 +288,8 @@ int main(int argc, char** argv)
     sigaddset(&sigs, SIGINT);
     sigaddset(&sigs, SIGUSR1);
     pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+    // the JACK server went away: end like for SIGTERM, the signal thread does it
+    JackEngine::on_server_shutdown = []() { kill(getpid(), SIGTERM); };
 
     CmdParser cmd;
 

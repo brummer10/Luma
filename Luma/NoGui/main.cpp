@@ -368,6 +368,8 @@ int print_centered(const std::vector<std::string>& lines, int term_width) {
 
 int main(int argc, char *argv[]) {
     pwjack::maybe_restart(argc, argv, false);   // no JACK server, but PipeWire: use pw-jack
+    // the JACK server went away: end like for SIGTERM
+    JackEngine::on_server_shutdown = []() { kill(getpid(), SIGTERM); };
 
     #ifndef NOGUI
     if (0 == XInitThreads())

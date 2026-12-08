@@ -171,14 +171,14 @@ int main() {
         std::atomic<int> changes{0};
         g->on_change = [&] { ++changes; };
         InternalGraph::Snapshot s0 = g->snapshot();
-        CHECK(s0.buffer_size == 256 && s0.block_limit == 256);
+        CHECK(s0.buffer_size == 256 && s0.block_limit == MAX_BLOCK_LENGTH);
         d->bs.store(1024);
         for (int i = 0; i < 40 && changes.load() == 0; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
         CHECK(changes.load() > 0);
         InternalGraph::Snapshot s1 = g->snapshot();
         CHECK(s1.buffer_size == 1024);
-        CHECK(s1.block_limit == 256);       // the plugins were told 256 at load
+        CHECK(s1.block_limit == MAX_BLOCK_LENGTH);   // the plugins are told this at load
     }
 
     /*--- chain: capture_1 -> A(x2) -> B(x3) -> playback_1 ------------------*/
