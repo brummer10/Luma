@@ -104,6 +104,7 @@ ifneq ("$(wildcard ./$(BUILD_DIR))","")
 	$(QUIET)cp ./$(BUILD_DIR)/$(EXEC_NAME) $(DESTDIR)$(BIN_DIR)/$(EXEC_NAME)
 	$(QUIET)mkdir -p $(DESTDIR)$(DESKAPPS_DIR)
 	$(QUIET)cp $(NAME).desktop $(DESTDIR)$(DESKAPPS_DIR)
+	$(QUIET)cp $(NAME)-Patchbay.desktop $(DESTDIR)$(DESKAPPS_DIR)
 	$(QUIET)mkdir -p $(DESTDIR)$(PIXMAPS_DIR)
 	$(QUIET)cp $(RESOURCES_DIR)$(NAME).svg $(DESTDIR)$(PIXMAPS_DIR)
 	$(QUIET)update-desktop-database || true
@@ -119,6 +120,7 @@ uninstall :
 ifeq ($(user),root)
 	@rm -rf $(DESTDIR)$(BIN_DIR)/$(EXEC_NAME)
 	@rm -rf $(DESTDIR)$(DESKAPPS_DIR)/$(NAME).desktop
+	@rm -rf $(DESTDIR)$(DESKAPPS_DIR)/$(NAME)-Patchbay.desktop
 	@rm -rf $(DESTDIR)$(PIXMAPS_DIR)/$(NAME).svg
 	@rm -rf $(DESTDIR)$(PIXMAPS_DIR)/$(NAME).png
 	@rm -rf $(addprefix $(SHARE_DIR)/, $(MSGOBJS))

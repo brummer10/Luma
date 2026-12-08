@@ -109,7 +109,8 @@ static void draw_button(void *w_, void* ) {
     cairo_set_font_size (w->crb, (w->app->normal_font+2)/w->scale.ascale);
     cairo_text_extents(w->crb,w->label , &extents);
     cairo_move_to (w->crb, (width-extents.width)*0.5 +offset, (height+hi)*0.5 +offset);
-    cairo_show_text(w->crb, w->label);
+    cairo_text_path (w->crb, w->label);
+    cairo_fill (w->crb);
 }
 
 #ifdef __cplusplus

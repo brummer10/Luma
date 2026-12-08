@@ -498,22 +498,25 @@ private:
         if (!layout_dirty) return;
         layout_dirty = false;
 
-        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-        cairo_set_font_size(cr, 12);
+        surface_set_font_from_ttf(cr, LDVAR_FONT(RobotoCondensedRegular_ttf),
+                                      LDLEN_FONT(RobotoCondensedRegular_ttf));
+        cairo_set_font_size(cr, 14);
         double max_w = 0;
         for (auto& n : nodes) {
             double wi = 0, wo = 0;
             for (auto* p : n.in)  wi = (std::max)(wi, text_w(cr, p->name));
             for (auto* p : n.out) wo = (std::max)(wo, text_w(cr, p->name));
-            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+            surface_set_font_from_ttf(cr, LDVAR_FONT(RobotoCondensedBold_ttf),
+                                          LDLEN_FONT(RobotoCondensedBold_ttf));
             double wt = text_w(cr, n.title);
-            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+            surface_set_font_from_ttf(cr, LDVAR_FONT(RobotoCondensedRegular_ttf),
+                                          LDLEN_FONT(RobotoCondensedRegular_ttf));
             n.w = (std::max)(wt + 2 * PAD + 18, wi + wo + 4 * PAD + 20);
             n.h = HEADER + ROW * (std::max)(n.in.size(), n.out.size()) + 8;
             if (n.latency) {            // a line for the latency below the ports
-                cairo_set_font_size(cr, 10);
-                n.w = (std::max)(n.w, text_w(cr, latency_text(n)) + 2 * PAD);
                 cairo_set_font_size(cr, 12);
+                n.w = (std::max)(n.w, text_w(cr, latency_text(n)) + 2 * PAD);
+                cairo_set_font_size(cr, 14);
                 n.h += LATROW;
             }
             max_w = (std::max)(max_w, n.w);
@@ -728,15 +731,17 @@ private:
         cairo_paint(cr);
 
         if (dirty.exchange(false)) refresh();
+        widget_set_font_from_ttf(w, LDVAR_FONT(RobotoCondensedRegular_ttf),
+                                    LDLEN_FONT(RobotoCondensedRegular_ttf));
 
-        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-        cairo_set_font_size(cr, 12);
+        cairo_set_font_size(cr, 14);
 
         if (!(pb && pb->is_open())) {
             cairo_set_source_rgb(cr, 0.85, 0.85, 0.85);
             const char* msg = "Not connected - click to retry";
             cairo_move_to(cr, (w->width - text_w(cr, msg)) / 2, canvas_h(w) / 2);
-            cairo_show_text(cr, msg);
+            cairo_text_path (cr, msg);
+            cairo_fill (cr);
             draw_dock_bg(cr, w);
             return;
         }
@@ -781,11 +786,14 @@ private:
             cairo_fill(cr);
             cairo_restore(cr);
 
-            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+            widget_set_font_from_ttf(w, LDVAR_FONT(RobotoCondensedBold_ttf),
+                                        LDLEN_FONT(RobotoCondensedBold_ttf));
             cairo_set_source_rgb(cr, 0.95, 0.95, 0.95);
             cairo_move_to(cr, x + PAD, y + 15);
-            cairo_show_text(cr, n.title.c_str());
-            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+            cairo_text_path (cr, n.title.c_str());
+            cairo_fill (cr);
+            widget_set_font_from_ttf(w, LDVAR_FONT(RobotoCondensedRegular_ttf),
+                                        LDLEN_FONT(RobotoCondensedRegular_ttf));
 
             // GUI indicator: filled = plugin GUI visible, ring = hidden
             if (n.luma) {
@@ -804,11 +812,12 @@ private:
             }
 
             if (n.latency) {
-                cairo_set_font_size(cr, 10);
+                cairo_set_font_size(cr, 12);
                 cairo_set_source_rgb(cr, 0.62, 0.68, 0.74);
                 cairo_move_to(cr, x + PAD, y + n.h - 6);
-                cairo_show_text(cr, latency_text(n).c_str());
-                cairo_set_font_size(cr, 12);
+                cairo_text_path (cr, latency_text(n).c_str());
+                cairo_fill (cr);
+                cairo_set_font_size(cr, 14);
             }
 
             for (int side = 0; side < 2; ++side) {
@@ -838,7 +847,8 @@ private:
                     } else {
                         cairo_move_to(cr, px + 10, py + 4);
                     }
-                    cairo_show_text(cr, v[i]->name.c_str());
+                    cairo_text_path (cr, v[i]->name.c_str());
+                    cairo_fill (cr);
                 }
             }
         }
@@ -863,12 +873,14 @@ private:
         #ifndef ISPLUG
         std::string tb = std::string(show_all ? "[x]" : "[ ]") + " show all JACK clients  (A)";
         cairo_move_to(cr, 12, 18);
-        cairo_show_text(cr, tb.c_str());
+        cairo_text_path (cr, tb.c_str());
+        cairo_fill (cr);
         #endif
         if (!dock_widgets.empty()) {
             std::string pt = std::string(dock_on ? "[x]" : "[ ]") + " plugins  (P)";
             cairo_move_to(cr, TB_DOCK_X, 18);
-            cairo_show_text(cr, pt.c_str());
+            cairo_text_path (cr, pt.c_str());
+            cairo_fill (cr);
         }
 
         #ifndef ISPLUG
@@ -884,20 +896,23 @@ private:
             if (over) cairo_set_source_rgb(cr, 0.98, 0.62, 0.28);
             else      cairo_set_source_rgb(cr, 0.62, 0.68, 0.74);
             cairo_move_to(cr, w->width - text_w(cr, et) - 12, 18);
-            cairo_show_text(cr, et.c_str());
+            cairo_text_path (cr, et.c_str());
+            cairo_fill (cr);
         }
         #endif
 
         cairo_set_source_rgb(cr, 0.55, 0.57, 0.60);
         const char* hint = "drag port to port: connect  |  right click cable: disconnect  |  double click header: show/hide GUI  |  right click header: menu  |  wheel: zoom  |  R: fit view";
         cairo_move_to(cr, 12, canvas_h(w) - 10);
-        cairo_show_text(cr, hint);
+        cairo_text_path (cr, hint);
+        cairo_fill (cr);
 
         if (nodes.empty() || !has_luma()) {
             cairo_set_source_rgb(cr, 0.7, 0.7, 0.7);
             const char* msg = "No Luma clients - load a plugin first";
             cairo_move_to(cr, (w->width - text_w(cr, msg)) / 2, canvas_h(w) / 2);
-            cairo_show_text(cr, msg);
+            cairo_text_path (cr, msg);
+            cairo_fill (cr);
         }
         draw_dock_bg(cr, w);
     }

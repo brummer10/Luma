@@ -241,11 +241,11 @@ void createWindow(Xputty *app) {
     preset_menu = create_menu(plugin_view,25);
     preset_menu->func.button_release_callback = load_preset;
 
-    Widget_t* open_session_btn = add_button(win,"Open Session", 20, 430, 170, 30);
+    Widget_t* open_session_btn = add_button(win,"Open Session", 20, 430, 170, 40);
     open_session_btn->func.expose_callback = draw_button;
     open_session_btn->func.value_changed_callback = session_open_button;
 
-    Widget_t* save_session_btn = add_button(win,"Save Session", 200, 430, 170, 30);
+    Widget_t* save_session_btn = add_button(win,"Save Session", 200, 430, 170, 40);
     save_session_btn->func.expose_callback = draw_button;
     save_session_btn->func.value_changed_callback = session_save_button;
 

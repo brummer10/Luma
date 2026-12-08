@@ -2,8 +2,8 @@
 Version=1.0
 Type=Application
 Name=Luma
-Comment=LV2 Patchbay
-Exec=luma -b
+Comment=LV2 Host
+Exec=luma
 Icon=Luma
 Categories=AudioVideo;Audio;Midi;
 MimeType=audio/x-midi
