@@ -8,6 +8,13 @@ ARCH        := $(shell uname -m)-linux
 
 # check if user is root
 user = $(shell whoami)
+ifeq ($(user),root)
+  CLAP_INSTAL_DIR = /usr/lib/clap
+  VST3_INSTALL_DIR = /usr/lib/vst3
+else 
+  CLAP_INSTAL_DIR = $(HOME)/.clap
+  VST3_INSTALL_DIR = $(HOME)/.vst3
+endif
 
 CXX      ?= g++
 LIB_DIR  := ../libxputty/libxputty/
@@ -27,7 +34,7 @@ CLAP_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/clap -I$(THAP_DIR)/clap/cl
 
 LDFLAGS := -shared $(LIB_DIR)libxputty.a $(PKG_LIBS) -ldl -lm -lpthread
 
-BUILD_DIR   := ../build
+BUILD_DIR   := ../bin
 VST3_BUNDLE := $(BUILD_DIR)/$(PLUGIN_NAME).vst3
 VST3_TARGET := $(VST3_BUNDLE)/Contents/$(ARCH)/$(PLUGIN_NAME).so
 CLAP_TARGET := $(BUILD_DIR)/$(PLUGIN_NAME).clap
@@ -40,6 +47,8 @@ SOURCES := LumaPlugin.cc $(wildcard ../Luma/*.h ../Luma/*.cc ../LV2Host/*.hpp ..
 
 all: vst3 clap
 
+standalone:
+	@:
 nogui:
 	@:
 
@@ -63,22 +72,23 @@ $(CLAP_TARGET): clap/LumaClap.cpp $(SOURCES)
 clean:
 	rm -rf $(BUILD_DIR)
 
-install: install-vst3 install-clap
+install:
+	@$(B_ECHO) "To install Luma vst3 run make install-vst3 $(reset)"
+	@$(B_ECHO) "To install Luma clap run make install-clap $(reset)"
 
 uninstall:
-	@rm -rf  $(HOME)/.vst3/$(PLUGIN_NAME).vst3
-	@rm -rf  $(HOME)/.clap/$(PLUGIN_NAME).clap
+	@rm -rf  $(VST3_INSTALL_DIR)/$(PLUGIN_NAME).vst3
+	@rm -rf  $(CLAP_INSTALL_DIR)/$(PLUGIN_NAME).clap
 
 install-vst3: $(VST3_TARGET)
-  ifneq ($(user),root)
 	@$(B_ECHO) "Install $(PLUGIN_NAME).vst3$(reset)"
-	mkdir -p $(HOME)/.vst3
-	cp -r $(VST3_BUNDLE) $(HOME)/.vst3/
-  endif
+	mkdir -p $(DESTDIR)$(VST3_INSTALL_DIR)
+	cp -r $(VST3_BUNDLE) $(DESTDIR)$(VST3_INSTALL_DIR)
 
 install-clap: $(CLAP_TARGET)
-  ifneq ($(user),root)
 	@$(B_ECHO) "Install $(PLUGIN_NAME).clap$(reset)"
-	mkdir -p $(HOME)/.clap
-	cp $(CLAP_TARGET) $(HOME)/.clap/
-  endif
+	mkdir -p $(DESTDIR)$(CLAP_INSTALL_DIR)
+	cp $(CLAP_TARGET) $(DESTDIR)$(CLAP_INSTALL_DIR)
+
+install-standalone:
+	@:

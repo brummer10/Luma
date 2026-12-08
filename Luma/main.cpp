@@ -18,6 +18,7 @@
 #include "LumaApp.h"
 #include "Systray.h"
 #include "CmdParser.h"
+#include "PwJack.h"
 #include <thread>
 #include <chrono>
 #include <atomic>
@@ -271,6 +272,8 @@ void createWindow(Xputty *app) {
 
 int main(int argc, char** argv)
 {
+    pwjack::maybe_restart(argc, argv);   // no JACK server, but PipeWire: use pw-jack
+
     auto t1 = std::chrono::high_resolution_clock::now();
     if (0 == XInitThreads())
         std::cerr << "Warning: XInitThreads() failed\n";

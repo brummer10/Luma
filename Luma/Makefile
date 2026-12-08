@@ -13,7 +13,7 @@ PIXMAPS_DIR ?= $(SHARE_DIR)/pixmaps
 
 LIB_DIR   := ../libxputty/libxputty/
 HEADER_DIR := $(LIB_DIR)include/
-BUILD_DIR   := ../build
+BUILD_DIR   := ../bin
 RESOURCES_DIR :=./Resources/
 RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 
@@ -65,6 +65,8 @@ LDFLAGS  := -ldl -lm
 
 all: $(TARGET)
 
+standalone: all
+
 nogui: clean all
 
 $(TARGET): $(OBJ)
@@ -92,7 +94,9 @@ clap:
 install-clap:
 	@:
 
-install :
+install : install-standalone
+
+install-standalone:
 ifneq ("$(wildcard ./$(BUILD_DIR))","")
   ifeq ($(user),root)
 	@$(B_ECHO) "Install Luma$(reset)"
@@ -105,7 +109,7 @@ ifneq ("$(wildcard ./$(BUILD_DIR))","")
 	$(QUIET)update-desktop-database || true
 	@$(B_ECHO) "=================== DONE =======================$(reset)"
   else
-	@$(B_ECHO) "Install Luma standalone skipped$(reset)"
+	@$(B_ECHO) "To install Luma standalone run sudo make install-standalone $(reset)"
   endif
 else
 	@$(B_ECHO) ". . , you must build first$(reset)"

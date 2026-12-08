@@ -1,0 +1,78 @@
+name: build
+
+on:
+  push:
+env:
+  PAWPAW_SKIP_LV2: 0
+
+jobs:
+
+  linux-standalone:
+    strategy:
+      matrix:
+        target: [linux-x86_64]
+    runs-on: ubuntu-24.04
+    permissions:
+        contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ./.github/actions
+        with:
+          target: ${{ matrix.target }}
+          postfix: -app
+          extraargs: standalone
+          lto: false
+          pawpaw: true
+
+  linux-clap:
+    strategy:
+      matrix:
+        target: [linux-x86_64]
+    runs-on: ubuntu-24.04
+    permissions:
+        contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: distrho/dpf-makefile-action@v1
+        with:
+          target: ${{ matrix.target }}
+          suffix: -clap
+          extraargs: clap
+          lto: false
+          pawpaw: true
+
+  linux-vst3:
+    strategy:
+      matrix:
+        target: [linux-x86_64]
+    runs-on: ubuntu-24.04
+    permissions:
+        contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: distrho/dpf-makefile-action@v1
+        with:
+          target: ${{ matrix.target }}
+          suffix: -vst3
+          extraargs: vst3
+          lto: false
+          pawpaw: true
+
+  source:
+    runs-on: ubuntu-24.04
+    permissions:
+        contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: distrho/dpf-makefile-action@v1
+        with:
+          target: source
+

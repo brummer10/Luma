@@ -14,6 +14,7 @@
 
 #include "MultiHost.hpp"
 #include "JackEngine.hpp"
+#include "../PwJack.h"
 #ifndef NOGUI
 #include "X11UiBackend.cpp"
 #include "StubGuiBackend.cpp"
@@ -366,6 +367,7 @@ int print_centered(const std::vector<std::string>& lines, int term_width) {
 }
 
 int main(int argc, char *argv[]) {
+    pwjack::maybe_restart(argc, argv, false);   // no JACK server, but PipeWire: use pw-jack
 
     #ifndef NOGUI
     if (0 == XInitThreads())

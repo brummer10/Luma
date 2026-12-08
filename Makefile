@@ -1,9 +1,9 @@
 
 include libxputty/Build/Makefile.base
 
-NOGOAL := install install-vst3 install-clap all features nogui vst3 clap
+NOGOAL := install install-vst3 install-clap all features nogui vst3 clap standalone
 
-SWITCHGOAL := all vst3 clap
+SWITCHGOAL := all vst3 clap standalone
 
 PASS := features 
 
@@ -52,6 +52,10 @@ clean:
 
 features:
 
+standalone:
+	@:
+install-standalone:
+	@:
 vst3:
 	@:
 install-vst3:

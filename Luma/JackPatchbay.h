@@ -63,6 +63,8 @@ public:
         jack_set_port_registration_callback(client, port_registration_cb, this);
         jack_set_port_connect_callback(client, port_connect_cb, this);
         jack_set_client_registration_callback(client, client_registration_cb, this);
+        jack_set_buffer_size_callback(client, buffer_size_cb, this);
+        jack_set_sample_rate_callback(client, sample_rate_cb, this);
         jack_on_shutdown(client, shutdown_cb, this);
 
         if (jack_activate(client) != 0) {
@@ -91,6 +93,8 @@ public:
     PbSnapshot snapshot() override {
         PbSnapshot s;
         if (!is_open()) return s;
+        s.sample_rate = jack_get_sample_rate(client);
+        s.buffer_size = jack_get_buffer_size(client);
         s.luma_clients = JackClientRegistry::list();
 
         const char** names = jack_get_ports(client, nullptr, nullptr, 0);
@@ -173,6 +177,15 @@ private:
     }
     static void client_registration_cb(const char*, int, void* a) {
         static_cast<JackPatchbay*>(a)->notify();
+    }
+    // the window shows them, 0: accept the change
+    static int buffer_size_cb(jack_nframes_t, void* a) {
+        static_cast<JackPatchbay*>(a)->notify();
+        return 0;
+    }
+    static int sample_rate_cb(jack_nframes_t, void* a) {
+        static_cast<JackPatchbay*>(a)->notify();
+        return 0;
     }
     static void shutdown_cb(void* a) {
         auto* self = static_cast<JackPatchbay*>(a);

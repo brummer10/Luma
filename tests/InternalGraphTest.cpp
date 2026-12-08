@@ -47,7 +47,8 @@ public:
     void deactivate() override { stop_thread(); }
     void close() override { stop_thread(); }
     uint32_t sample_rate() const override { return 48000; }
-    uint32_t buffer_size() const override { return 256; }
+    std::atomic<uint32_t> bs{256};     // a driver may change the block size
+    uint32_t buffer_size() const override { return bs.load(); }
     void set_process_callback(ProcessCallback c, void* u) override { cb = c; ud = u; }
     std::unique_ptr<IDspPort> create_audio_port(const std::string&, bool input) override {
         auto p = std::make_unique<TAudioPort>();
@@ -164,6 +165,22 @@ static bool all_eq(TAudioPort* p, float v, uint32_t n = 64) {
 }
 
 int main() {
+    /*--- the block size of the driver changes: the patchbay is told ----------*/
+    {
+        TestDriver* d; auto g = make_graph(d);
+        std::atomic<int> changes{0};
+        g->on_change = [&] { ++changes; };
+        InternalGraph::Snapshot s0 = g->snapshot();
+        CHECK(s0.buffer_size == 256 && s0.block_limit == 256);
+        d->bs.store(1024);
+        for (int i = 0; i < 40 && changes.load() == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        CHECK(changes.load() > 0);
+        InternalGraph::Snapshot s1 = g->snapshot();
+        CHECK(s1.buffer_size == 1024);
+        CHECK(s1.block_limit == 256);       // the plugins were told 256 at load
+    }
+
     /*--- chain: capture_1 -> A(x2) -> B(x3) -> playback_1 ------------------*/
     {
         TestDriver* d; auto g = make_graph(d);

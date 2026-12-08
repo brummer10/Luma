@@ -42,6 +42,8 @@ struct PbSnapshot {
     std::set<std::string> luma_clients;        // the clients that are Luma plugins
     std::map<std::string, uint32_t> latency;   // samples, per plugin (the internal engine)
     uint32_t sample_rate = 0;
+    uint32_t buffer_size = 0;   // frames per cycle of the engine, as it is now
+    uint32_t block_limit = 0;   // the block size the plugins were told, 0: not known
 };
 
 // What the patchbay window remembers about its own view, saved in a session

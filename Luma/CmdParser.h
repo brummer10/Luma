@@ -46,7 +46,9 @@ struct CmdParser {
             << "      -s, --session <dir>    load the session in <dir> at start\n"
             << "      -i, --internal         use the internal engine: one JACK client\n"
             << "                             with an internal graph, plugins are\n"
-            << "                             connected in the patchbay\n\n"
+            << "                             connected in the patchbay\n"
+            << "      --no-pw-jack           don't start with pw-jack when no JACK server\n"
+            << "                             runs but PipeWire (or set LUMA_NO_PWJACK)\n\n"
 #endif
             << "      -h, --help             print this help and exit\n"
             << "      default: (no option)   show plugin list\n\n";
@@ -99,6 +101,8 @@ struct CmdParser {
                 session = argv[++i];
             } else if (std::strcmp(arg, "-i") == 0 || std::strcmp(arg, "--internal") == 0) {
                 internal = true;
+            } else if (std::strcmp(arg, "--no-pw-jack") == 0) {
+                // handled at the start of main(), see PwJack.h
             } else if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
                 return false;
             }

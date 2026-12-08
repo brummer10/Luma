@@ -127,6 +127,10 @@ Luma supports many real-world LV2 extensions:
 
 ## Patchbay
 
+<p align="center">
+    <img src="https://github.com/brummer10/Luma/blob/main/luma-patchbay.png?raw=true" />
+</p>
+
 The patchbay shows the JACK graph (or the internal graph, see below) as nodes with
 inputs on the left and outputs on the right.
 
@@ -241,7 +245,7 @@ plugin** (see below).
 
 ### Install
 
-    make install            # the VST3 and the CLAP plugin
+    make install            # print info only
     make install-vst3       # to ~/.vst3
     make install-clap       # to ~/.clap
 
@@ -293,6 +297,7 @@ Options:
 | `-b, --patchbay` | open the patchbay window at start |
 | `-s, --session <dir>` | load the session in `<dir>` at start |
 | `-i, --internal` | use the internal engine: one JACK client with an internal graph |
+| `--no-pw-jack` | don't start with pw-jack when no JACK server runs but PipeWire
 | `-h, --help` | print the help and exit |
 
 `-b`, `-s` and `-i` are not available in the NO-GUI build (yet).
@@ -318,7 +323,7 @@ The wrapper is [THAP](https://github.com/brummer10/THAP):
 git submodule update --init   # libxputty and THAP
 make                          # Luma and the plugins (Luma.vst3 and Luma.clap in ./build)
 make vst3                     # only the VST3 plugin, make clap: only the CLAP plugin
-make install                  # to ~/.vst3 and ~/.clap (make install-vst3, make install-clap)
+make install-vst3             # to ~/.vst3 and ~/.clap (make install-vst3, make install-clap)
 ```
 
 Notes:

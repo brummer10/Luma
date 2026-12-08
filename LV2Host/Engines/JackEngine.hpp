@@ -113,6 +113,10 @@ class JackEngine final : public IDspEngine {
     std::string client_name;
     ProcessCallback callback = nullptr;
     void* userdata = nullptr;
+    bool active = false;
+    // the ports of this client, they are unregistered before the client is closed
+    std::mutex ports_mtx;
+    std::vector<jack_port_t*> ports;
 
     static int jack_process(jack_nframes_t n, void* arg) {
         auto* self = static_cast<JackEngine*>(arg);
@@ -136,19 +140,32 @@ public:
     }
 
     bool activate() override {
-        return client && jack_activate(client) == 0;
+        if (!client) return false;
+        if (active) return true;
+        active = jack_activate(client) == 0;
+        return active;
     }
 
+    // once is enough, the graph and close() both ask for it
     void deactivate() override {
-        if (client) jack_deactivate(client);
+        if (client && active) jack_deactivate(client);
+        active = false;
     }
 
     void close() override {
         if (!client) return;
 
-        deactivate();
+        deactivate();                       // no realtime thread after this
         JackClientRegistry::remove(client_name);
         client_name.clear();
+        {
+            // Unregister the ports ourselves, before the client goes. The libjack of
+            // PipeWire frees the buffers of the ports in jack_client_close(), and
+            // aborted there once with a double free.
+            std::lock_guard<std::mutex> l(ports_mtx);
+            for (jack_port_t* p : ports) jack_port_unregister(client, p);
+            ports.clear();
+        }
         jack_client_close(client);
         client = nullptr;
     }
@@ -193,6 +210,11 @@ public:
         this->userdata = userdata;
     }
 
+    void keep_port(jack_port_t* p) {
+        std::lock_guard<std::mutex> l(ports_mtx);
+        ports.push_back(p);
+    }
+
     std::unique_ptr<IDspPort> create_audio_port(
             const std::string& name, bool input) override {
 
@@ -202,6 +224,7 @@ public:
 
         if (!p)
             throw std::runtime_error("audio port register failed");
+        keep_port(p);
 
         return std::make_unique<JackAudioPort>(p);
     }
@@ -215,6 +238,7 @@ public:
 
         if (!p)
             throw std::runtime_error("midi port register failed");
+        keep_port(p);
 
         return std::make_unique<JackMidiPort>(p);
     }

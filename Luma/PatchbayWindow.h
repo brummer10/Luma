@@ -871,6 +871,23 @@ private:
             cairo_show_text(cr, pt.c_str());
         }
 
+        #ifndef ISPLUG
+        // sample rate and block size of the engine (the host decides in the plugin)
+        if (snap.sample_rate && snap.buffer_size) {
+            const bool over = snap.block_limit && snap.buffer_size > snap.block_limit;
+            char b[96];
+            snprintf(b, sizeof(b), "%u Hz  |  %u smp  |  %.1f ms", snap.sample_rate,
+                     snap.buffer_size, 1000.0 * snap.buffer_size / snap.sample_rate);
+            std::string et = b;
+            // more frames per cycle than the plugins were told at load: show it
+            if (over) et += "  |  plugins: max " + std::to_string(snap.block_limit);
+            if (over) cairo_set_source_rgb(cr, 0.98, 0.62, 0.28);
+            else      cairo_set_source_rgb(cr, 0.62, 0.68, 0.74);
+            cairo_move_to(cr, w->width - text_w(cr, et) - 12, 18);
+            cairo_show_text(cr, et.c_str());
+        }
+        #endif
+
         cairo_set_source_rgb(cr, 0.55, 0.57, 0.60);
         const char* hint = "drag port to port: connect  |  right click cable: disconnect  |  double click header: show/hide GUI  |  right click header: menu  |  wheel: zoom  |  R: fit view";
         cairo_move_to(cr, 12, canvas_h(w) - 10);

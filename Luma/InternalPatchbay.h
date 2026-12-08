@@ -59,6 +59,8 @@ public:
         InternalGraph::Snapshot g = graph->snapshot();
         s.latency = g.latency;
         s.sample_rate = g.sample_rate;
+        s.buffer_size = g.buffer_size;
+        s.block_limit = g.block_limit;
         for (auto& p : g.ports) {
             PbPort pp;
             pp.client   = p.node;

@@ -190,6 +190,8 @@ public:
         std::vector<LinkInfo> links;
         std::map<std::string, uint32_t> latency;    // per plugin, samples
         uint32_t sample_rate = 0;
+        uint32_t buffer_size = 0;   // frames per cycle now (the driver may change it)
+        uint32_t block_limit = 0;   // the block size the plugins were told
     };
 
     // called after every change of the graph, never from the realtime
@@ -221,6 +223,7 @@ public:
         if (!driver_->open(client)) { driver_.reset(); return false; }
         sr_ = driver_->sample_rate();
         bs_ = driver_->buffer_size();
+        live_bs_.store(bs_);
 
         sys_ = std::make_shared<GraphNode>();
         sys_->name = SYSTEM;
@@ -410,6 +413,8 @@ public:
         Snapshot s;
         std::lock_guard<std::mutex> l(mtx_);
         s.sample_rate = sr_;
+        s.buffer_size = live_bs_.load(std::memory_order_relaxed);
+        s.block_limit = bs_;
         for (auto& n : nodes_) {
             if (!n->is_system) s.latency[n->name] = n->latency.load(std::memory_order_relaxed);
             for (auto& p : n->ports)
@@ -477,6 +482,7 @@ private:
     IMidiPort* drv_midi_in_ = nullptr;
     IMidiPort* drv_midi_out_ = nullptr;
     uint32_t sr_ = 48000, bs_ = 512;
+    std::atomic<uint32_t> live_bs_{0};   // the block size of the driver now
 
     std::atomic<bool> running_{false};
     std::atomic<bool> watch_run_{false};
@@ -726,6 +732,13 @@ private:
         while (watch_run_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             bool reported = false;
+            // The driver may change the block size (PipeWire does), the patchbay shows it.
+            // The driver is closed after this thread has ended.
+            const uint32_t q = driver_ ? driver_->buffer_size() : 0;
+            if (q && q != live_bs_.load(std::memory_order_relaxed)) {
+                live_bs_.store(q, std::memory_order_relaxed);
+                reported = true;
+            }
             {
                 std::lock_guard<std::mutex> l(mtx_);
                 if (!watch_run_.load()) break;
