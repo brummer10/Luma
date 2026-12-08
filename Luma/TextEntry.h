@@ -89,8 +89,8 @@ private:
         cairo_text_extents(w->cr, w->input_label , &extents);
 
         cairo_move_to (w->cr, 2, 6.0+extents.height);
-        cairo_show_text(w->cr,  w->input_label);
-
+        cairo_text_path (w->cr, w->input_label);
+        cairo_fill (w->cr);
     }
 
     static void entry_clip(Widget_t *w) {
@@ -121,8 +121,8 @@ private:
         cairo_text_extents(w->cr, w->input_label , &extents);
 
         cairo_move_to (w->cr, 2, 6.0+extents.height);
-        cairo_text_path (w->crb, w->input_label);
-        cairo_fill (w->crb);
+        cairo_text_path (w->cr, w->input_label);
+        cairo_fill (w->cr);
     }
 
     static void entry_get_text(void *w_, void *key_, void *) {
@@ -180,8 +180,8 @@ private:
         cairo_set_font_size (w->cr, 9.0);
 
         cairo_move_to (w->cr, 2, 9);
-        cairo_text_path (w->crb, " ");
-        cairo_fill (w->crb);
+        cairo_text_path (w->cr, " ");
+        cairo_fill (w->cr);
     }
 
 };
