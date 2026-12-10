@@ -28,6 +28,7 @@
 #endif
 
 #include "LumaApp.h"
+#include "ParamSlots.h"
 #include "PluginDriver.hpp"
 #include "PluginState.h"
 
@@ -47,10 +48,16 @@ public:
         app_->patchbay.set_main_window(true);   // nobody closes it, Esc does not hide it
         char tmpl[] = "/tmp/luma-plugin-XXXXXX";
         if (const char* d = mkdtemp(tmpl)) work_ = d;
+        // The knobs of the plugins in the rack are the parameters of the host (a fixed
+        // pool, all hidden until plugins are loaded, see ParamSlots.h). The host reads the
+        // list once, so it is made here.
+        slots_ = std::make_unique<ParamSlots>(params_, app_->actions,
+                                              [this]() { notifyParametersChanged(); });
         startEngine(48000);
     }
 
     ~LumaClient() override {
+        slots_.reset();                 // its thread works with the plugins
         quitGui();
         stopEngine();
         stopX();
@@ -107,10 +114,15 @@ public:
     }
 
     /************************************************************
-        parameters: none (yet), the plugins have their own GUIs
+        parameters: the knobs of the plugins, see ParamSlots.h
     ************************************************************/
 
     Params& params() override { return params_; }
+
+    // the host set a parameter, audio thread: ParamSlots hands it to the plugin
+    void onParameterChanged(int id, double value) override {
+        if (slots_) slots_->parameter_changed(id, value);
+    }
 
     /************************************************************
         state: a session
@@ -127,6 +139,7 @@ public:
             fprintf(stderr, "Luma: can't read the state: %s\n", err.c_str());
             return;
         }
+        slots_->load(dir);      // which knob had which slot, before the plugins come
         ensureX();      // the GUIs of the plugins need the display, when there is one
         // what was connected is replaced by the connections of the session
         if (IPatchbayModel* m = app_->patchbay.ensure_model()) {
@@ -153,6 +166,7 @@ public:
             return;
         }
         app_->session.forget_path();
+        slots_->save(dir);              // which knob has which slot, goes with the state
         if (!pluginstate::pack(dir, *state, err)) {
             fprintf(stderr, "Luma: can't pack the state: %s\n", err.c_str());
             state->clear();
@@ -212,6 +226,7 @@ private:
     PluginDriver* driver_ = nullptr;        // owned by the graph
     uint32_t sr_ = 0;
     Params params_;
+    std::unique_ptr<ParamSlots> slots_;     // after params_ and app_: it works with both
 
     std::string work_;                      // where the sessions are unpacked and packed
     unsigned counter_ = 0;

@@ -33,7 +33,7 @@ public:
         memset(textentry->input_label, 0, 32 * (sizeof textentry->input_label[0]) );
         textentry->func.expose_callback = entry_add_text;
         textentry->func.key_press_callback = entry_get_text;
-        textentry->flags &= ~USE_TRANSPARENCY;
+        //textentry->flags &= ~USE_TRANSPARENCY;
         textentry->scale.gravity = CENTER;
         textentry->parent = parent;
         widget_show_all(textentry);
@@ -76,7 +76,7 @@ private:
         draw_entry(w,NULL);
         cairo_text_extents_t extents;
         use_text_color_scheme(w, NORMAL_);
-        cairo_set_font_size (w->cr, 11.0);
+        cairo_set_font_size (w->crb, 14.0);
         if (strlen( w->input_label))
              w->input_label[strlen( w->input_label)-1] = 0;
         if (strlen( w->input_label)<30) {
@@ -85,19 +85,19 @@ private:
         }
         w->label = w->input_label;
         strcat( w->input_label, "|");
-        cairo_set_font_size (w->cr, 12.0);
-        cairo_text_extents(w->cr, w->input_label , &extents);
+        cairo_set_font_size (w->crb, 15.0);
+        cairo_text_extents(w->crb, "AOy" , &extents);
 
-        cairo_move_to (w->cr, 2, 6.0+extents.height);
-        cairo_text_path (w->cr, w->input_label);
-        cairo_fill (w->cr);
+        cairo_move_to (w->crb, 4, 3.0+extents.height);
+        cairo_text_path (w->crb, w->input_label);
+        cairo_fill (w->crb);
     }
 
     static void entry_clip(Widget_t *w) {
         draw_entry(w,NULL);
         cairo_text_extents_t extents;
         use_text_color_scheme(w, NORMAL_);
-        cairo_set_font_size (w->cr, 11.0);
+        cairo_set_font_size (w->crb, 14.0);
 
         // check for UTF 8 char
         if (strlen( w->input_label)>=2) {
@@ -117,12 +117,12 @@ private:
             memset(&w->input_label[strlen( w->input_label)-(sizeof(char)*(j))],0,sizeof(char)*(j));
             strcat( w->input_label, "|");
         }
-        cairo_set_font_size (w->cr, 12.0);
-        cairo_text_extents(w->cr, w->input_label , &extents);
+        cairo_set_font_size (w->crb, 15.0);
+        cairo_text_extents(w->crb, "AOy" , &extents);
 
-        cairo_move_to (w->cr, 2, 6.0+extents.height);
-        cairo_text_path (w->cr, w->input_label);
-        cairo_fill (w->cr);
+        cairo_move_to (w->crb, 4, 3.0+extents.height);
+        cairo_text_path (w->crb, w->input_label);
+        cairo_fill (w->crb);
     }
 
     static void entry_get_text(void *w_, void *key_, void *) {
@@ -149,6 +149,14 @@ private:
                         Drawings
 ****************************************************************/
 
+    static void roundrec(cairo_t *cr, float x, float y, float width, float height, float r) {
+        cairo_arc(cr, x+r, y+r, r, M_PI, 3*M_PI/2);
+        cairo_arc(cr, x+width-r, y+r, r, 3*M_PI/2, 0);
+        cairo_arc(cr, x+width-r, y+height-r, r, 0, M_PI/2);
+        cairo_arc(cr, x+r, y+height-r, r, M_PI/2, M_PI);
+        cairo_close_path(cr);
+    }
+
     static void setFrameColour(Widget_t* w, int x, int y, int , int h) {
         Colors *c = get_color_scheme(w, NORMAL_);
         cairo_pattern_t *pat = cairo_pattern_create_linear (x, y, x, y + h);
@@ -156,7 +164,7 @@ private:
             (pat, 1, c->bg[0]*1.9, c->bg[1]*1.9, c->bg[2]*1.9,1.0);
         cairo_pattern_add_color_stop_rgba
             (pat, 0, c->bg[0]*0.2, c->bg[1]*0.2, c->bg[2]*0.2,1.0);
-        cairo_set_source(w->cr, pat);
+        cairo_set_source(w->crb, pat);
         cairo_pattern_destroy (pat);
     }
 
@@ -170,18 +178,18 @@ private:
         if (!metrics.visible) return;
 
         use_base_color_scheme(w, NORMAL_);
-        cairo_rectangle(w->cr,0,0,width,height);
-        cairo_fill_preserve (w->cr);
+        roundrec(w->crb,1,1,width-2,height-2, 8);
+        cairo_fill_preserve (w->crb);
         setFrameColour(w,0,0,width,height);
-        cairo_set_line_width(w->cr, 2.0);
-        cairo_stroke(w->cr);
+        cairo_set_line_width(w->crb, 2.0);
+        cairo_stroke(w->crb);
 
         use_text_color_scheme(w, NORMAL_);
-        cairo_set_font_size (w->cr, 9.0);
+        cairo_set_font_size (w->crb, 9.0);
 
-        cairo_move_to (w->cr, 2, 9);
-        cairo_text_path (w->cr, " ");
-        cairo_fill (w->cr);
+        cairo_move_to (w->crb, 4, 9);
+        cairo_text_path (w->crb, " ");
+        cairo_fill (w->crb);
     }
 
 };

@@ -61,7 +61,7 @@ PKG_CFLAGS := $(shell pkg-config --cflags $(PKGS))
 PKG_LIBS   := $(shell pkg-config --libs   $(PKGS))
 
 CXXFLAGS += -std=c++17 -Wall -Wextra -O2 $(EXTRA_DEFS)
-LDFLAGS  := -ldl -lm
+LDFLAGS  := -ldl -lm -lpthread
 
 all: $(TARGET)
 

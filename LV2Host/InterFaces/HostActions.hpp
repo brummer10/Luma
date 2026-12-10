@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <cstdint>
 
 /****************************************************************
     HostActions.hpp - let other parts of Luma (e.g. the patchbay)
@@ -30,6 +31,18 @@
 
 class HostActions {
 public:
+    // A control port (a knob) of a plugin
+    struct CtrlInfo {
+        uint32_t port = 0;
+        std::string symbol, name, group;
+        float min = 0.0f, max = 1.0f, def = 0.0f;
+        bool stepped = false;       // a switch, an integer or a list
+    };
+    struct PluginControls {
+        std::string name, uri;
+        std::vector<CtrlInfo> controls;
+    };
+
     struct Entry {
         std::function<void()> toggle_ui;   // show/hide the plugin GUI
         std::function<void(bool)> show_ui; // show (true) or hide the plugin GUI
@@ -39,6 +52,9 @@ public:
         std::string uri;                   // plugin URI
         std::function<bool(const std::string&)> save_state;     // state to a directory
         std::function<bool(const std::string&)> restore_state;  // state from a directory
+        std::function<void(std::vector<CtrlInfo>&)> list_controls;  // the knobs of the plugin
+        std::function<void(uint32_t, float)> set_control;           // port, value
+        std::function<float(uint32_t)> get_control;
         unsigned seq = 0;                  // registration order
     };
 
@@ -81,10 +97,52 @@ public:
         return n;
     }
 
+    // Called after a host was added or removed, by the thread that did it, no lock
+    // is held. It has to be quick: let another thread do the work. Set it once,
+    // before the first host is added.
+    std::function<void()> on_change;
+
     void add(const std::string& name, Entry e) {
+        {
+            std::lock_guard<std::mutex> l(mtx());
+            e.seq = ++counter();
+            entries()[name] = std::move(e);
+        }
+        fire_change();
+    }
+
+    // The knobs of all plugins, in the order the plugins were registered
+    std::vector<PluginControls> controls() {
         std::lock_guard<std::mutex> l(mtx());
-        e.seq = ++counter();
-        entries()[name] = std::move(e);
+        std::vector<std::pair<unsigned, std::string>> v;
+        for (auto& kv : entries()) v.emplace_back(kv.second.seq, kv.first);
+        std::sort(v.begin(), v.end());
+        std::vector<PluginControls> out;
+        for (auto& p : v) {
+            Entry& e = entries()[p.second];
+            if (!e.list_controls) continue;
+            PluginControls pc;
+            pc.name = p.second;
+            pc.uri = e.uri;
+            e.list_controls(pc.controls);
+            out.push_back(std::move(pc));
+        }
+        return out;
+    }
+
+    bool set_control(const std::string& name, uint32_t port, float value) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        if (it == entries().end() || !it->second.set_control) return false;
+        it->second.set_control(port, value);
+        return true;
+    }
+
+    float get_control(const std::string& name, uint32_t port, float fallback = 0.0f) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        if (it == entries().end() || !it->second.get_control) return fallback;
+        return it->second.get_control(port);
     }
 
     // names of the registered hosts, in the order they were registered
@@ -138,8 +196,11 @@ public:
     }
 
     void remove(const std::string& name) {
-        std::lock_guard<std::mutex> l(mtx());
-        entries().erase(name);
+        {
+            std::lock_guard<std::mutex> l(mtx());
+            entries().erase(name);
+        }
+        fire_change();
     }
 
     // returns false when no host is registered under that name
@@ -187,6 +248,10 @@ private:
     unsigned counter_ = 0;
     std::map<std::string, Entry> entries_;
     std::vector<std::string> hidden_;   // GUIs hide_uis() has hidden
+
+    void fire_change() {
+        if (on_change) on_change();
+    }
 
     std::mutex& mtx() { return mtx_; }
     unsigned& counter() { return counter_; }

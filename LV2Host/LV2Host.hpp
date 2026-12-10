@@ -181,6 +181,26 @@ public:
         e.uri = plugin_uri;
         e.save_state = [this](const std::string& dir) { return save_state(dir, feat_); };
         e.restore_state = [this](const std::string& dir) { return restore_state(dir, feat_); };
+        e.list_controls = [this](std::vector<HostActions::CtrlInfo>& out) {
+            for (const auto& p : ports) {
+                if (!p.is_control || !p.is_input || p.df == dtp_no_gui) continue;
+                // not the ones that only show something, fire or have no meaning
+                if (p.dt == tp_display || p.dt == tp_none || p.dt == tp_trigger || p.dt == tp_atom) continue;
+                if (!(p.fmax > p.fmin)) continue;
+                HostActions::CtrlInfo c;
+                c.port = p.index;
+                c.symbol = p.symbol ? p.symbol : "";
+                c.name = p.name ? p.name : c.symbol;
+                c.group = p.group_name;
+                c.min = p.fmin;
+                c.max = p.fmax;
+                c.def = p.defvalue;
+                c.stepped = (p.dt == tp_toggle || p.dt == tp_enum || p.dt == tp_int || p.dt == tp_enabled);
+                out.push_back(std::move(c));
+            }
+        };
+        e.set_control = [this](uint32_t port, float v) { set_control(port, v); };
+        e.get_control = [this](uint32_t port) { return get_control(port); };
         actions_->add(action_name, std::move(e));
     }
 
@@ -474,6 +494,7 @@ public:
         for (auto& p : ports) {
             if (p.index == (size_t)index && p.is_control) {
                 p.control = value;
+                ui_needs_control_update.store(true);
                 ui_dirty.store(true);
                 return;
             }

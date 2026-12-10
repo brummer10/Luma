@@ -350,6 +350,14 @@ Notes:
   to restart it (`request_restart`), the host reads the new value in `activate()`;
   the graph keeps running. VST3: the plugin calls `restartComponent` with
   `kLatencyChanged`.
+- **Parameters**: the knobs (control ports) of the plugins in the rack are parameters
+  of the host, for automation. There is a fixed pool of 64, all hidden and called `-`
+  until plugins are loaded: the knobs of a plugin take the next free slots (named
+  `Plugin: Knob`), and the host is told. A slot is free again when its plugin is
+  removed. Which knob has which slot is saved with the state, so the automation of a
+  project finds its knobs again. A knob turned in the GUI of a plugin (or by a preset)
+  moves its parameter in the host. CLAP hosts hide the free slots; Reaper's VST3 support
+  ignores the hidden flag and lists them all. Not yet: log scales (linear).
 - The files that plugins keep in a session (sound fonts, IRs) are part of the state:
   a project with big files has a big state.
 - Every instance has its own rack. There is no JACK, the host runs the graph.

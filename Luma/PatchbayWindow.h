@@ -303,6 +303,7 @@ private:
                             160, 120, START_W, START_H);
         win->parent_struct = this;
         if (!main_win_) win->flags |= HIDE_ON_DELETE;
+        widget_set_icon_from_png(win, LDVAR(LV2Host_png));
         widget_set_title(win, "Luma Patchbay");
         win->func.expose_callback       = &PatchbayWindow::draw_cb;
         win->func.button_press_callback = &PatchbayWindow::press_cb;
