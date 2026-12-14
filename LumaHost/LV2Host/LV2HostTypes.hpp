@@ -27,6 +27,16 @@ struct InfoPair {
     std::string label;
 };
 
+// what the plugin browser shows about a plugin
+struct PluginInfo {
+    bool valid = false;
+    std::string klass;      // plugin class (Compressor, Reverb ...)
+    std::string author;
+    std::string ui;         // UI types, e.g. "X11, GTK2" ("none" without a UI)
+    int audio_in = 0, audio_out = 0;
+    bool midi_in = false, midi_out = false;
+};
+
 struct EnumPair {
     float val;
     std::string label;

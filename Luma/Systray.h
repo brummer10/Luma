@@ -128,7 +128,7 @@ void create_systray_widget(Widget_t * wid, int x, int y, int w, int h) {
     systray->systray->flags |= HAS_MEM;
     systray->systray->func.mem_free_callback = systray_mem_free;
     systray->systray->func.expose_callback = draw_systray;
-    widget_get_png(systray->systray, LDVAR(LV2Host_png));
+    widget_get_png(systray->systray, LDVAR(Luma_png));
     systray->systray->func.button_release_callback = systray_released;
     send_systray_message(systray->systray);
     create_systray_menu(wid, systray);   

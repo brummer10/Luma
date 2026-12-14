@@ -98,6 +98,15 @@ static void search_callback(void* w_, void*) {
     filter_plugins(txt);
 }
 
+// the format was chosen: the list of that format, filtered by the text of the entry
+static void format_callback(void* w_, void*) {
+    Widget_t *w = (Widget_t*)w_;
+    const PluginFormat f = LumaApp::format_from_index((int)adj_get_value(w->adj));
+    if (f == luma.main_format) return;
+    luma.main_format = f;
+    search_callback(search_entry, nullptr);
+}
+
 // load a plugin
 static bool loadPlugin() {
     int index = (int)adj_get_value(plugin_view->adj);
@@ -106,7 +115,7 @@ static bool loadPlugin() {
         return false;
     }
     std::string uri = luma.filtered_plugins[index].uri;
-    bool v = luma.loadPluginByUri(uri, luma.main_win->app);
+    bool v = luma.loadListed(luma.main_format, uri, luma.main_win->app);
     if (v) luma.set_exit_on_close(true);
     return v;
 }
@@ -142,6 +151,7 @@ static void check_presets(void *w_, void* button_, void* user_data) {
     lrelease(w_, button_, user_data);
     XButtonEvent *xbutton = (XButtonEvent*)button_;
     if(xbutton->button == Button1) {
+        if (luma.main_format != PluginFormat::LV2) return;    // presets: LV2 only
         int index = (int)adj_get_value(plugin_view->adj);
         if (index < 0 || index >= (int)luma.filtered_plugins.size()) return;
         std::string uri = luma.filtered_plugins[index].uri;
@@ -169,7 +179,7 @@ static void load_preset(void* , void* item_, void* ) {
     }
     int index = *(int*)item_;
     if (index < 0 || index >= (int)luma.current_presets.size()) return;
-    luma.cur_host->applyPreset(luma.current_presets[index].uri, luma.current_presets[index].label);
+    if (LV2Host* h = luma.cur_lv2()) h->applyPreset(luma.current_presets[index].uri, luma.current_presets[index].label);
 }
 
 // forward key press from window to text input box
@@ -215,15 +225,25 @@ void createWindow(Xputty *app) {
     Widget_t* win = create_window(app, DefaultRootWindow(app->dpy), 100, 100, 390, 540);
     luma.main_win = win;
     luma.register_top(win);
-    widget_set_icon_from_png(win, LDVAR(LV2Host_png));
+    widget_set_icon_from_png(win, LDVAR(Luma_png));
     set_widget_color(win, (Color_state)0, (Color_mod)1, 0.145f, 0.153f, 0.169f, 1.0f);
     set_widget_color(win, (Color_state)2, (Color_mod)1, 0.117f, 0.121f, 0.133f, 1.0f);
     win->func.expose_callback = draw_window;
     win->func.key_press_callback = key_press;
-    widget_set_title(win, "Luma LV2 Host");
+    widget_set_title(win, "Luma Host");
 
-    search_entry = tx.addTextEntry(win, "", 20, 20, 350, 30);
+    search_entry = tx.addTextEntry(win, "", 20, 20, 262, 30);
     search_entry->func.value_changed_callback = search_callback;
+
+    // the format of the plugins in the list
+    Widget_t* format_box = add_combobox(win, "", 290, 20, 80, 30);
+    combobox_add_entry(format_box, "LV2");
+    combobox_add_entry(format_box, "CLAP");
+    combobox_add_entry(format_box, "VST3");
+    combobox_set_active_entry(format_box, 0);
+    format_box->func.expose_callback = draw_combobox;
+    format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;
+    format_box->func.value_changed_callback = format_callback;
 
     plugin_view = add_listview(win,"", 20, 70, 350, 350);
     set_widget_color(plugin_view->childlist->childs[0],
@@ -237,6 +257,25 @@ void createWindow(Xputty *app) {
     plugin_view->func.button_release_callback = check_presets;
     plugin_view->func.double_click_callback = load_plugin;
     //plugin_view->func.value_changed_callback = check_presets;
+
+    Widget_t* list = plugin_view->childlist->childs[0];
+    Widget_t* slider = plugin_view->childlist->childs[1];
+    struct Row { Color_state st; float base[3]; float text; };
+    const Row rows[] = {
+        { NORMAL_,    {0.117f, 0.121f, 0.133f}, 0.90f },
+        { PRELIGHT_,  {0.180f, 0.190f, 0.210f}, 1.00f },
+        { SELECTED_,  {0.180f, 0.300f, 0.480f}, 1.00f },
+        { ACTIVE_,    {0.220f, 0.350f, 0.550f}, 1.00f },
+    };
+    for (const Row& r : rows) {
+        set_widget_color(list, r.st, BASE_, r.base[0], r.base[1], r.base[2], 1.0f);
+        set_widget_color(list, r.st, TEXT_, r.text, r.text, r.text, 1.0f);
+    }
+    set_widget_color(list, NORMAL_,   FRAME_, 0.190f, 0.200f, 0.220f, 1.0f);
+    set_widget_color(list, PRELIGHT_, FRAME_, 0.190f, 0.200f, 0.220f, 1.0f);
+    set_widget_color(slider, NORMAL_,   BACKGROUND_, 0.200f, 0.210f, 0.220f, 1.0f);
+    set_widget_color(slider, PRELIGHT_, BACKGROUND_, 0.180f, 0.190f, 0.210f, 1.0f);
+
     
     preset_menu = create_menu(plugin_view,25);
     preset_menu->func.button_release_callback = load_preset;

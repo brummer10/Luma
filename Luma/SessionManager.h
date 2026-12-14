@@ -109,6 +109,8 @@ public:
             }
             SessionPlugin p;
             p.uri   = actions->uri(name);
+            p.format = actions->format(name);
+            p.path  = actions->path(name);
             p.name  = name;
             p.state = "plugins/" + sub;
             p.gui   = actions->ui_state(name) != 0;
@@ -185,7 +187,7 @@ public:
         for (auto& p : d.plugins) {
             std::string n = load_plugin(p);
             if (n.empty() || actions->uri(n).empty()) {
-                warnings.push_back("can't load \"" + p.name + "\" (" + p.uri + ")");
+                warnings.push_back("can't load \"" + p.name + "\" (" + p.uri + (p.format != "lv2" ? ", " + p.format : "") + ")");
                 continue;
             }
             renamed[p.name] = n;

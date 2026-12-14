@@ -27,14 +27,14 @@ endif
 
 libxputty: check-and-reinit-submodules
 ifeq (,$(filter $(NOGOAL),$(MAKECMDGOALS)))
-ifeq (,$(wildcard ./libxputty/xputty/resources/LV2Host.png))
+ifeq (,$(wildcard ./libxputty/xputty/resources/Luma.png))
 	@cp ./Luma/Resources/*.png ./libxputty/xputty/resources/
 endif
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ $(MAKECMDGOALS)
 endif
 
 ifneq (,$(filter $(SWITCHGOAL),$(MAKECMDGOALS)))
-ifeq (,$(wildcard ./libxputty/xputty/resources/LV2Host.png))
+ifeq (,$(wildcard ./libxputty/xputty/resources/Luma.png))
 	@cp ./Luma/Resources/*.png ./libxputty/xputty/resources/
 endif
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ all
@@ -46,7 +46,7 @@ ifeq (,$(filter $(PASS),$(MAKECMDGOALS)))
 endif
 
 clean:
-	@rm -f ./libxputty/xputty/resources/LV2Host.png
+	@rm -f ./libxputty/xputty/resources/Luma.png
 	@rm -f ./libxputty/xputty/resources/menu.png
 
 

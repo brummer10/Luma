@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "LV2Host.hpp"
+#include "IPluginInstance.hpp"
 
 #include <vector>
 #include <memory>
@@ -19,15 +19,17 @@
 #include <chrono>
 
 /****************************************************************
-    MultiHost.hpp - run multiple LV2 plugin UI's in one UI thred
+    MultiHost.hpp - run multiple plugin UI's in one UI thred
                     keep a vector with pointers to each instance
                     clean up all instances on exit
 ****************************************************************/
 
 class MultiHost {
 public:
-    LV2Host* create_instance() {
-        auto host = std::make_unique<LV2Host>();
+    // T is the class of the plugin format, a Host without an argument
+    template <class T = IPluginInstance>
+    T* create_instance() {
+        auto host = std::make_unique<T>();
         auto ptr = host.get();
         // add host to pending vector
         pending.push_back(std::move(host));
@@ -96,8 +98,8 @@ public:
     }
 
 private:
-    std::vector<std::unique_ptr<LV2Host>> hosts;
-    std::vector<std::unique_ptr<LV2Host>> pending;
+    std::vector<std::unique_ptr<IPluginInstance>> hosts;
+    std::vector<std::unique_ptr<IPluginInstance>> pending;
     std::atomic<bool> pending_ready{false};
     std::thread ui_thread;
     std::atomic<bool> ui_is_running{false};

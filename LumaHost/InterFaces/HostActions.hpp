@@ -49,7 +49,9 @@ public:
         std::function<int()>  ui_state;    // -1 not supported, 0 hidden, 1 visible
         std::function<bool(int&, int&, int&, int&)> ui_geometry;   // x, y, w, h of the GUI window
         std::function<void()> close_host;  // end the plugin instance
-        std::string uri;                   // plugin URI
+        std::string uri;                   // plugin URI (LV2) or plugin id (CLAP)
+        std::string format = "lv2";        // "lv2" or "clap", see PluginFormat
+        std::string path;                  // CLAP: the .clap file
         std::function<bool(const std::string&)> save_state;     // state to a directory
         std::function<bool(const std::string&)> restore_state;  // state from a directory
         std::function<void(std::vector<CtrlInfo>&)> list_controls;  // the knobs of the plugin
@@ -160,6 +162,18 @@ public:
         std::lock_guard<std::mutex> l(mtx());
         auto it = entries().find(name);
         return it == entries().end() ? std::string() : it->second.uri;
+    }
+
+    std::string format(const std::string& name) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        return it == entries().end() ? std::string() : it->second.format;
+    }
+
+    std::string path(const std::string& name) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        return it == entries().end() ? std::string() : it->second.path;
     }
 
     bool save_state(const std::string& name, const std::string& dir) {

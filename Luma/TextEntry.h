@@ -88,7 +88,7 @@ private:
         cairo_set_font_size (w->crb, 15.0);
         cairo_text_extents(w->crb, "AOy" , &extents);
 
-        cairo_move_to (w->crb, 4, 3.0+extents.height);
+        cairo_move_to (w->crb, 6, 3.0+extents.height);
         cairo_text_path (w->crb, w->input_label);
         cairo_fill (w->crb);
     }
@@ -120,7 +120,7 @@ private:
         cairo_set_font_size (w->crb, 15.0);
         cairo_text_extents(w->crb, "AOy" , &extents);
 
-        cairo_move_to (w->crb, 4, 3.0+extents.height);
+        cairo_move_to (w->crb, 6, 3.0+extents.height);
         cairo_text_path (w->crb, w->input_label);
         cairo_fill (w->crb);
     }
@@ -187,7 +187,7 @@ private:
         use_text_color_scheme(w, NORMAL_);
         cairo_set_font_size (w->crb, 9.0);
 
-        cairo_move_to (w->crb, 4, 9);
+        cairo_move_to (w->crb, 6, 9);
         cairo_text_path (w->crb, " ");
         cairo_fill (w->crb);
     }

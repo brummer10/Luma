@@ -29,12 +29,14 @@ constexpr int SESSION_VERSION = 1;
 constexpr const char* SESSION_FILE = "session.json";
 
 struct SessionPlugin {
-    std::string uri;            // plugin URI
+    std::string uri;            // plugin URI (LV2) or plugin id (CLAP)
     std::string name;           // instance name when it was saved, used to find it again
     std::string state;          // state directory, relative to the session directory
     bool gui = true;            // plugin GUI was visible
     bool has_window = false;    // position and size of the GUI window are known
     int  win_x = 0, win_y = 0, win_w = 0, win_h = 0;
+    std::string format = "lv2"; // "lv2" or "clap"; a session without it holds LV2 plugins
+    std::string path = "";      // CLAP: the .clap file, the id finds the plugin when it moved
 };
 
 struct SessionLink {
@@ -97,6 +99,8 @@ inline Json session_to_json(const SessionData& d) {
     for (auto& p : d.plugins) {
         Json o = Json::object();
         o.set("uri", p.uri);
+        if (p.format != "lv2") o.set("format", p.format);   // LV2 sessions stay as they were
+        if (!p.path.empty()) o.set("path", p.path);
         o.set("name", p.name);
         o.set("state", p.state);
         o.set("gui", p.gui);
@@ -159,6 +163,9 @@ inline bool session_from_json(const Json& root, SessionData& out, std::string& e
         for (auto& e : pl->items()) {
             SessionPlugin p;
             p.uri   = e.get_str("uri");
+            p.format = e.get_str("format");
+            if (p.format.empty()) p.format = "lv2";
+            p.path  = e.get_str("path");
             p.name  = e.get_str("name");
             p.state = e.get_str("state");
             p.gui   = e.get_bool("gui", true);

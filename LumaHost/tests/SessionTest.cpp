@@ -136,6 +136,33 @@ int main() {
         }
     }
 
+    /*--- plugin format ------------------------------------------------------*/
+    {
+        SessionData d;
+        d.plugins.push_back({"urn:lv2", "Lv2 Plugin", "plugins/L", true});
+        SessionPlugin c;
+        c.uri = "com.example.clap"; c.name = "Clap Plugin"; c.state = "plugins/C";
+        c.format = "clap"; c.path = "/usr/lib/clap/example.clap";
+        d.plugins.push_back(c);
+        std::string text = session_to_json(d).dump();
+        // an LV2 plugin is written as before: no format, no path
+        Json j;
+        CHECK(parse(text, j));
+        CHECK(!j.find("plugins")->items()[0].find("format") && !j.find("plugins")->items()[0].find("path"));
+        SessionData back; std::string err;
+        CHECK(session_from_json(j, back, err));
+        CHECK(back.plugins[0].format == "lv2" && back.plugins[0].path.empty());
+        CHECK(back.plugins[1].format == "clap" && back.plugins[1].path == "/usr/lib/clap/example.clap");
+        CHECK(back.plugins[1].uri == "com.example.clap");
+        // a session from before the formats: LV2
+        CHECK(parse("{\"luma_session\":1,\"plugins\":[{\"uri\":\"u\"}]}", j));
+        SessionData old; CHECK(session_from_json(j, old, err) && old.plugins[0].format == "lv2");
+        // CLAP without a path: the id finds the file
+        CHECK(parse("{\"luma_session\":1,\"plugins\":[{\"uri\":\"id\",\"format\":\"clap\"}]}", j));
+        SessionData nop; CHECK(session_from_json(j, nop, err));
+        CHECK(nop.plugins[0].format == "clap" && nop.plugins[0].path.empty());
+    }
+
     /*--- patchbay dock ------------------------------------------------------*/
     {
         SessionData d;

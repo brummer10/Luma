@@ -19,8 +19,9 @@ RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 
 CXX      := g++
 TARGET   := $(BUILD_DIR)/luma
-INCL     := -I. -I../LV2Host/BackEnds -I../LV2Host/Engines -I../LV2Host/InterFaces \
-            -I../LV2Host/Host -I../LV2Host -I$(HEADER_DIR)
+INCL     := -I. -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
+            -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/LV2Host \
+            -I../LumaHost -I../THAP/clap -I../THAP/vst3 -I$(HEADER_DIR)
 
 # Default packages (GUI build)
 PKGS := jack lilv-0

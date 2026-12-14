@@ -22,6 +22,9 @@
 ****************************************************************/
 
 #include "MultiHost.hpp"
+#include "ClapHost.hpp"
+#include "Vst3Host.hpp"
+#include "LV2Host.hpp"
 #ifndef ISPLUG
 #include "JackEngine.hpp"
 #endif
@@ -38,6 +41,7 @@
 #endif
 #endif
 
+#include "XputtyHostWindow.hpp"
 #include "xwidgets.h"
 #include "xmessage-dialog.h"
 #include "TextEntry.h"
@@ -69,8 +73,14 @@ public:
     SessionManager session;
     std::atomic<bool> session_busy{false};      // a session is loaded, plugins come and go
     Xputty* app = nullptr;
-    LV2Host* cur_host = nullptr;
+    IPluginInstance* cur_host = nullptr;        // the plugin loaded last, any format
     LV2Host scanner;                            // plugin and preset scan
+
+    // the plugin loaded last as LV2Host, null when it has another format. The things
+    // that only LV2 has (presets) go through this.
+    LV2Host* cur_lv2() {
+        return (cur_host && cur_host->format() == PluginFormat::LV2) ? static_cast<LV2Host*>(cur_host) : nullptr;
+    }
 
     // standalone only: the main window, and the invisible first window when
     // Luma is started with plugins on the command line (libxputty ends the
@@ -84,6 +94,14 @@ public:
 
     std::vector<InfoPair> all_plugins;
     std::vector<InfoPair> filtered_plugins;
+    // the CLAP plugins are scanned when a browser asks for them the first time
+    std::vector<ClapPluginInfo> clap_info;
+    std::vector<InfoPair> all_clap;
+    bool clap_scanned = false;
+    std::vector<Vst3PluginInfo> vst3_info;
+    std::vector<InfoPair> all_vst3;
+    bool vst3_scanned = false;
+    PluginFormat main_format = PluginFormat::LV2;   // the list of the main window
     std::vector<InfoPair> current_presets;
     std::string find_uri;
 
@@ -112,7 +130,13 @@ public:
         session.engine = graph ? "internal" : "jack";
         session.busy = [this](bool b) { session_busy.store(b); };
         session.load_plugin = [this](const SessionPlugin& p) -> std::string {
-            if (!loadPluginByUri(p.uri, app, !p.gui || hide_plugin_guis, &p) || !cur_host) return "";
+            PluginRef ref;
+            ref.id = p.uri;
+            ref.path = p.path;
+            if (p.format == "clap") ref.format = PluginFormat::CLAP;
+            else if (p.format == "vst3") ref.format = PluginFormat::VST3;
+            else if (p.format != "lv2") return "";          // a format this Luma does not know
+            if (!loadPlugin(ref, app, !p.gui || hide_plugin_guis, &p) || !cur_host) return "";
             return cur_host->getInstanceName();
         };
         session.model = [this]() { return patchbay.ensure_model(); };
@@ -154,7 +178,76 @@ public:
 
     // filter plugins by name or uri
     void filterPlugins(const std::string& search) {
-        filter_into(filtered_plugins, search);
+        filter_into(filtered_plugins, search, main_format);
+    }
+
+    void ensure_clap() {
+        if (clap_scanned) return;
+        // one entry for an id: the same plugin in two places is listed once, the first one counts
+        clap_info.clear();
+        all_clap.clear();
+        for (auto& c : ClapScanner().scan()) {
+            bool known = false;
+            for (auto& k : clap_info) known = known || k.id == c.id;
+            if (known) continue;
+            clap_info.push_back(c);
+            all_clap.push_back({c.id, c.name});
+        }
+        clap_scanned = true;
+    }
+
+    void ensure_vst3() {
+        if (vst3_scanned) return;
+        // one entry for an id, like the CLAP plugins
+        vst3_info.clear();
+        all_vst3.clear();
+        for (auto& c : Vst3Scanner().scan()) {
+            bool known = false;
+            for (auto& k : vst3_info) known = known || k.id == c.id;
+            if (known) continue;
+            vst3_info.push_back(c);
+            all_vst3.push_back({c.id, c.name});
+        }
+        vst3_scanned = true;
+    }
+
+    // the format of an entry of the ComboBox of a browser
+    static PluginFormat format_from_index(int i) {
+        return i == 1 ? PluginFormat::CLAP : i == 2 ? PluginFormat::VST3 : PluginFormat::LV2;
+    }
+
+    // the plugins a browser lists for a format
+    const std::vector<InfoPair>& plugin_list(PluginFormat f) {
+        if (f == PluginFormat::CLAP) {
+            ensure_clap();
+            return all_clap;
+        }
+        if (f == PluginFormat::VST3) {
+            ensure_vst3();
+            return all_vst3;
+        }
+        return all_plugins;
+    }
+
+    // what to load for an entry of such a list
+    PluginRef plugin_ref(PluginFormat f, const std::string& id) {
+        PluginRef r;
+        r.format = f;
+        r.id = id;
+        if (f == PluginFormat::CLAP) {
+            ensure_clap();
+            for (auto& c : clap_info)
+                if (c.id == id) { r.path = c.path; break; }
+        } else if (f == PluginFormat::VST3) {
+            ensure_vst3();
+            for (auto& c : vst3_info)
+                if (c.id == id) { r.path = c.path; break; }
+        }
+        return r;
+    }
+
+    bool loadListed(PluginFormat f, const std::string& id, Xputty *xapp) {
+        return loadPlugin(plugin_ref(f, id), xapp);
     }
 
     void set_exit_on_close(bool v) {
@@ -163,30 +256,67 @@ public:
 
     bool loadPluginByUri(std::string uri, Xputty *xapp, bool start_hidden = false,
                          const SessionPlugin* saved = nullptr) {
+        PluginRef ref;
+        ref.id = uri;
+        return loadPlugin(ref, xapp, start_hidden, saved);
+    }
+
+    bool loadPlugin(const PluginRef& ref, Xputty *xapp, bool start_hidden = false,
+                    const SessionPlugin* saved = nullptr) {
         cur_host = nullptr;
-        cur_host = mh.create_instance();
+        LV2Host* lv2 = nullptr;
+        switch (ref.format) {
+            case PluginFormat::LV2:
+                lv2 = mh.create_instance<LV2Host>();
+                cur_host = lv2;
+                break;
+            case PluginFormat::VST3: {
+                Vst3Host* v3 = mh.create_instance<Vst3Host>();
+                cur_host = v3;
+                // the GUI of the plugin goes into a window of this application
+                #ifndef NOGUI
+                if (gui) v3->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                #endif
+                break;
+            }
+            case PluginFormat::CLAP: {
+                ClapHost* clap = mh.create_instance<ClapHost>();
+                cur_host = clap;
+                // the GUI of the plugin goes into a window of this application
+                #ifndef NOGUI
+                if (gui) clap->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                #endif
+                break;
+            }
+            default:
+                fprintf(stderr, "Failed to init plugin: this plugin format is not supported yet\n");
+                return false;
+        }
         cur_host->setHostActions(&actions);
         if (graph) cur_host->set_engine(std::make_unique<InternalEngine>(graph));
         #ifndef ISPLUG
         else cur_host->set_engine(std::make_unique<JackEngine>());
         #endif
-        cur_host->set_resource(xapp);
+        if (lv2) lv2->set_resource(xapp);
         cur_host->setStartHidden(start_hidden);
         if (saved && saved->has_window)
             cur_host->setStartGeometry(saved->win_x, saved->win_y, saved->win_w, saved->win_h);
-        // no display, in a plugin: no console that reads the stdin of the host
-        if (!gui && !standalone) cur_host->replaceNoGuiBackend(std::make_shared<SilentUiBackend>());
-        #ifndef NOGUI
-        if (gui) {
-        cur_host->replaceNoGuiBackend(std::make_shared<InternalUiBackend>());
-        cur_host->register_ui_backend(std::make_shared<XputtyUiBackend>());
-        //cur_host->register_ui_backend(std::make_shared<StubGuiBackend>());
-        #if defined(HAVE_GTK2)
-        cur_host->register_ui_backend(std::make_shared<Gtk2UiBackend>());
-        #endif
+        // the UI backends are the business of LV2, other formats bring their own GUI
+        if (lv2) {
+            // no display, in a plugin: no console that reads the stdin of the host
+            if (!gui && !standalone) lv2->replaceNoGuiBackend(std::make_shared<SilentUiBackend>());
+            #ifndef NOGUI
+            if (gui) {
+            lv2->replaceNoGuiBackend(std::make_shared<InternalUiBackend>());
+            lv2->register_ui_backend(std::make_shared<XputtyUiBackend>());
+            //lv2->register_ui_backend(std::make_shared<StubGuiBackend>());
+            #if defined(HAVE_GTK2)
+            lv2->register_ui_backend(std::make_shared<Gtk2UiBackend>());
+            #endif
+            }
+            #endif
         }
-        #endif
-        if (!cur_host->init(uri.c_str())) {
+        if (!cur_host->load(ref)) {
             fprintf(stderr, "Failed to init plugin\n");
             return false;
         }
@@ -200,6 +330,42 @@ public:
         if (filtered_plugins.size() == 1) {
             find_uri = filtered_plugins[0].uri;
             loadPluginByUri(find_uri, xapp);
+        } else if (filtered_plugins.empty()) {
+            // no LV2 plugin of that name: a CLAP plugin by its id or its name
+            std::string needle = name;
+            std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
+            std::vector<ClapPluginInfo> found;
+            ensure_clap();
+            for (auto& c : clap_info) {
+                std::string n = c.name;
+                std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                if (c.id == name || n.find(needle) != std::string::npos) found.push_back(c);
+            }
+            if (found.size() == 1) {
+                PluginRef ref;
+                ref.format = PluginFormat::CLAP;
+                ref.id = found[0].id;
+                ref.path = found[0].path;
+                find_uri = ref.id;
+                loadPlugin(ref, xapp);
+            } else if (found.empty()) {
+                // and then a VST3 plugin
+                std::vector<Vst3PluginInfo> v3;
+                ensure_vst3();
+                for (auto& c : vst3_info) {
+                    std::string n = c.name;
+                    std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                    if (c.id == name || n.find(needle) != std::string::npos) v3.push_back(c);
+                }
+                if (v3.size() == 1) {
+                    PluginRef ref;
+                    ref.format = PluginFormat::VST3;
+                    ref.id = v3[0].id;
+                    ref.path = v3[0].path;
+                    find_uri = ref.id;
+                    loadPlugin(ref, xapp);
+                }
+            }
         }
         return find_uri;
     }
@@ -215,7 +381,7 @@ public:
             std::transform(uri.begin(), uri.end(), uri.begin(), ::tolower);
             if ((needle.empty() || label.find(needle) != std::string::npos) ||
                     (needle.empty() || uri.find(needle) != std::string::npos)) {
-                cur_host->applyPreset(p.uri, p.label);
+                if (LV2Host* h = cur_lv2()) h->applyPreset(p.uri, p.label);
                 break;
             }
         }
@@ -330,20 +496,47 @@ public:
         set_widget_color(parent, (Color_state)0, (Color_mod)1, 0.145f, 0.153f, 0.169f, 1.0f);
         set_widget_color(parent, (Color_state)2, (Color_mod)1, 0.117f, 0.121f, 0.133f, 1.0f);
 
-        dock_entry = tx.addTextEntry(parent, "", 10, dy + 8, 300, 26);
+        dock_entry = tx.addTextEntry(parent, "", 10, dy + 8, 214, 26);
         dock_entry->private_struct = this;
+        set_widget_color(dock_entry, NORMAL_, BASE_, 0.075f, 0.080f, 0.090f, 1.0f);
         dock_entry_key = dock_entry->func.key_press_callback;
         dock_entry->func.key_press_callback = dock_entry_key_callback;
         dock_entry->func.value_changed_callback = dock_search_callback;
 
+        // the format of the plugins in the list
+        dock_format_box = add_combobox(parent, "", 230, dy + 8, 80, 26);
+        dock_format_box->private_struct = this;
+        combobox_add_entry(dock_format_box, "LV2");
+        combobox_add_entry(dock_format_box, "CLAP");
+        combobox_add_entry(dock_format_box, "VST3");
+        combobox_set_active_entry(dock_format_box, 0);
+        dock_format_box->func.expose_callback = draw_combobox;
+        dock_format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;
+        dock_format_box->func.value_changed_callback = dock_format_callback;
+
         dock_view = add_listview(parent, "", 10, dy + 40, 300, 145);
         dock_view->private_struct = this;
-        set_widget_color(dock_view->childlist->childs[0],
-            (Color_state)0, (Color_mod)2, 0.102f, 0.106f, 0.118f, 1.0f);
-        set_widget_color(dock_view->childlist->childs[0],
-            (Color_state)0, (Color_mod)3, 0.902f, 0.902f, 0.902f, 1.0f);
-        set_widget_color(dock_view->childlist->childs[0],
-            (Color_state)0, (Color_mod)5, 0.188f, 0.196f, 0.220f, 1.0f);
+        // every row is drawn in the state colors: base = row, frame = the line between rows
+        {
+            Widget_t* list = dock_view->childlist->childs[0];
+            Widget_t* slider = dock_view->childlist->childs[1];
+            struct Row { Color_state st; float base[3]; float text; };
+            const Row rows[] = {
+                { NORMAL_,    {0.117f, 0.121f, 0.133f}, 0.90f },  // like the canvas
+                { PRELIGHT_,  {0.180f, 0.190f, 0.210f}, 1.00f },  // like a hovered button
+                { SELECTED_,  {0.180f, 0.300f, 0.480f}, 1.00f },
+                { ACTIVE_,    {0.220f, 0.350f, 0.550f}, 1.00f },  // selected and hovered
+            };
+            for (const Row& r : rows) {
+                set_widget_color(list, r.st, BASE_, r.base[0], r.base[1], r.base[2], 1.0f);
+                set_widget_color(list, r.st, TEXT_, r.text, r.text, r.text, 1.0f);
+            }
+            set_widget_color(list, NORMAL_,   FRAME_, 0.190f, 0.200f, 0.220f, 1.0f);
+            set_widget_color(list, PRELIGHT_, FRAME_, 0.190f, 0.200f, 0.220f, 1.0f);
+            set_widget_color(slider, NORMAL_,   BACKGROUND_, 0.200f, 0.210f, 0.220f, 1.0f);
+            set_widget_color(slider, PRELIGHT_, BACKGROUND_, 0.180f, 0.190f, 0.210f, 1.0f);
+        }
+
         listview_set_scale_factor(dock_view, 0.24);
         dock_lrelease = dock_view->func.button_release_callback;
         dock_view->func.button_release_callback = dock_check_presets;
@@ -363,6 +556,12 @@ public:
         if (standalone)
             dock_button(parent, "Quit",         480, dy + 122, 110, 30, dock_quit_button);
 
+        // info about the plugin selected in the list, right of the buttons
+        constexpr int info_x = 610;
+        dock_info = create_widget(parent->app, parent, info_x, dy + 8, PatchbayWindow::START_W - info_x - 10, 177);
+        dock_info->private_struct = this;
+        dock_info->func.expose_callback = draw_dock_info;
+
         dock_filtered = all_plugins;
         dock_fill_list();
     }
@@ -371,6 +570,13 @@ private:
     Widget_t* dock_view = nullptr;
     Widget_t* dock_entry = nullptr;
     Widget_t* dock_menu = nullptr;
+    Widget_t* dock_info = nullptr;   // class, ports, UI and author of the selected plugin
+    PluginInfo dock_info_data;
+    // what the descriptor of a CLAP or VST3 plugin says (they have no ports to show)
+    struct { std::string klass, version, vendor, id; } dock_desc;
+    bool dock_info_is_desc = false;
+    PluginFormat dock_format = PluginFormat::LV2;
+    Widget_t* dock_format_box = nullptr;     // the format of the list: LV2, CLAP
     std::vector<InfoPair> dock_filtered;
     std::vector<InfoPair> dock_presets;
     char** dock_list = nullptr;
@@ -379,11 +585,12 @@ private:
     evfunc dock_entry_key = nullptr;
     std::string dialog_start;
 
-    void filter_into(std::vector<InfoPair>& out, const std::string& search) {
+    void filter_into(std::vector<InfoPair>& out, const std::string& search,
+                     PluginFormat format = PluginFormat::LV2) {
         out.clear();
         std::string needle = search;
         std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
-        for (auto& p : all_plugins) {
+        for (auto& p : plugin_list(format)) {
             std::string label = p.label;
             std::string uri = p.uri;
             std::transform(label.begin(), label.end(), label.begin(), ::tolower);
@@ -411,10 +618,126 @@ private:
         dock_list[n] = nullptr;
         listview_set_list(dock_view, dock_list, dock_list_size);
         expose_widget(dock_view);
+        dock_update_info();
+    }
+
+    // read the info of the selected plugin and redraw the info field
+    void dock_update_info() {
+        dock_info_data = PluginInfo();
+        dock_info_is_desc = (dock_format != PluginFormat::LV2);
+        int index = (int)adj_get_value(dock_view->adj);
+        if (index >= 0 && index < (int)dock_filtered.size()) {
+            if (dock_info_is_desc) {
+                // the ports exist only in an instance, the descriptor tells the rest
+                dock_info_data.valid = false;
+                const std::string& id = dock_filtered[index].uri;
+                if (dock_format == PluginFormat::CLAP) {
+                    for (auto& c : clap_info)
+                        if (c.id == id) {
+                            std::string feats;
+                            for (const auto& f : c.features) feats += (feats.empty() ? "" : ", ") + f;
+                            dock_desc = { feats, c.version, c.vendor, c.id };
+                            dock_info_data.valid = true;
+                            break;
+                        }
+                } else {
+                    for (auto& c : vst3_info)
+                        if (c.id == id) {
+                            dock_desc = { c.categories, c.version, c.vendor, c.id };
+                            dock_info_data.valid = true;
+                            break;
+                        }
+                }
+            } else {
+                dock_info_data = scanner.get_plugin_info(dock_filtered[index].uri.c_str());
+            }
+        }
+        if (dock_info) expose_widget(dock_info);
+    }
+
+    static void draw_dock_info(void *w_, void*) {
+        Widget_t *w = (Widget_t*)w_;
+        if (!w) return;
+        LumaApp* a = (LumaApp*)w->private_struct;
+        Metrics_t metrics;
+        os_get_window_metrics(w, &metrics);
+        if (!metrics.visible) return;
+        const int width = metrics.width, height = metrics.height;
+        cairo_t* cr = w->crb;
+
+        // the dock behind, then a well like the list next to it
+        cairo_set_source_rgb(cr, 0.145, 0.153, 0.169);
+        cairo_paint(cr);
+        cairo_new_path(cr);   // roundrec only adds arcs to the current path
+        roundrec(cr, 1.5, 1.5, width - 3, height - 3, 6.0);
+        cairo_set_source_rgb(cr, 0.117, 0.121, 0.133);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgb(cr, 0.190, 0.200, 0.220);
+        cairo_set_line_width(cr, 1.0);
+        cairo_stroke(cr);
+        if (!a || !a->dock_info_data.valid) return;
+        const PluginInfo& i = a->dock_info_data;
+
+        auto ports = [&]() {
+            std::string r = std::to_string(i.audio_in) + " in / " + std::to_string(i.audio_out) + " out";
+            return r;
+        };
+        auto midi = [&]() {
+            if (i.midi_in && i.midi_out) return std::string("in / out");
+            if (i.midi_in) return std::string("in");
+            if (i.midi_out) return std::string("out");
+            return std::string("-");
+        };
+        struct Row { const char* key; std::string val; };
+        std::vector<Row> rows;
+        if (a->dock_info_is_desc) {
+            // the descriptor of a CLAP or VST3 plugin: class, version, vendor and id
+            const auto& c = a->dock_desc;
+            rows = {
+                { "Class",   c.klass.empty() ? "-" : c.klass },
+                { "Version", c.version.empty() ? "-" : c.version },
+                { "Author",  c.vendor.empty() ? "-" : c.vendor },
+                { "Id",      c.id },
+            };
+        } else {
+            rows = {
+                { "Class",  i.klass.empty()  ? "-" : i.klass  },
+                { "Audio",  ports()  },
+                { "MIDI",   midi()   },
+                { "UI",     i.ui },
+                { "Author", i.author.empty() ? "-" : i.author },
+            };
+        }
+
+        cairo_set_font_size(cr, (w->app->normal_font + 1) / w->scale.ascale);
+        const double key_w = 62, pad = 12, row_h = 28;
+        double y = 28;
+        for (const auto& r : rows) {
+            cairo_set_source_rgb(cr, 0.560, 0.600, 0.650);
+            cairo_move_to(cr, pad, y);
+            cairo_text_path (cr, r.key);
+            cairo_fill (cr);
+            // cut a long value, so it stays inside the field
+            std::string v = r.val;
+            cairo_text_extents_t e;
+            cairo_text_extents(cr, v.c_str(), &e);
+            const double room = width - pad - key_w - pad;
+            while (e.x_advance > room && v.size() > 1) {
+                v.pop_back();
+                while (v.size() > 1 && ((unsigned char)v.back() & 0xC0) == 0x80) v.pop_back();  // keep utf-8 whole
+                cairo_text_extents(cr, (v + "...").c_str(), &e);
+            }
+            if (v != r.val) v += "...";
+            cairo_set_source_rgb(cr, 0.900, 0.900, 0.900);
+            cairo_move_to(cr, pad + key_w, y);
+            cairo_text_path (cr, v.c_str());
+            cairo_fill (cr);
+            y += row_h;
+        }
     }
 
     void dock_filter(const std::string& search) {
-        filter_into(dock_filtered, search);
+        filter_into(dock_filtered, search, dock_format);
         dock_fill_list();
         widget_show_all(dock_view);
     }
@@ -425,11 +748,25 @@ private:
             fprintf(stderr, "No plugin selected\n");
             return false;
         }
-        if (!app || !loadPluginByUri(dock_filtered[index].uri, app)) {
+        if (!app || !loadListed(dock_format, dock_filtered[index].uri, app)) {
             fprintf(stderr, "Failed to load plugin\n");
             return false;
         }
         return true;
+    }
+
+    // the format was chosen: the list of that format, filtered by the text of the entry
+    static void dock_format_callback(void* w_, void*) {
+        Widget_t *w = (Widget_t*)w_;
+        LumaApp* a = (LumaApp*)w->private_struct;
+        if (!a) return;
+        const PluginFormat f = format_from_index((int)adj_get_value(w->adj));
+        if (f == a->dock_format) return;
+        a->dock_format = f;
+        a->dock_presets.clear();
+        std::string txt = a->dock_entry ? a->dock_entry->input_label : "";
+        if (!txt.empty()) txt.pop_back(); // the cursor
+        a->dock_filter(txt);
     }
 
     static void dock_search_callback(void* w_, void*) {
@@ -463,8 +800,10 @@ private:
         if (a->dock_lrelease) a->dock_lrelease(w_, button_, user_data);
         XButtonEvent *xbutton = (XButtonEvent*)button_;
         if (xbutton->button != Button1) return;
+        a->dock_update_info();
         int index = (int)adj_get_value(a->dock_view->adj);
         if (index < 0 || index >= (int)a->dock_filtered.size()) return;
+        if (a->dock_format != PluginFormat::LV2) return;
         a->dock_presets = a->scanner.get_presets(a->dock_filtered[index].uri.c_str());
         if (a->dock_presets.empty()) return;
         Widget_t *view_port = a->dock_menu->childlist->childs[0];
@@ -480,7 +819,7 @@ private:
         if (!a || !a->dock_load()) return;
         int index = *(int*)item_;
         if (index < 0 || index >= (int)a->dock_presets.size()) return;
-        a->cur_host->applyPreset(a->dock_presets[index].uri, a->dock_presets[index].label);
+        if (LV2Host* h = a->cur_lv2()) h->applyPreset(a->dock_presets[index].uri, a->dock_presets[index].label);
     }
 
     static bool dock_pressed(void* w_) {

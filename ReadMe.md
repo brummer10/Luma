@@ -4,19 +4,9 @@
     <img src="https://github.com/brummer10/Luma/blob/main/luma.png?raw=true" />
 </p>
 
-### The tiny LV2 host you read to understand LV2.
-
-**Luma** is a lightweight, multi-instance LV2 host for Linux focused on **clarity, correctness, and debugging**.
-
-It is capable of running real-world LV2 plugins while remaining small enough to **read and understand as a reference implementation**.
-
----
-
 # Highlights
 
-- Multi-instance LV2 plugin loading
-- readable  LV2 host reference implementation
-- LV2 UI frontend support
+- Multi-instance LV2/Clap/VST3 plugin loading
 - shared UI + worker threads
 - preset + state support
 - **patchbay**: connect the plugins (and other JACK clients) with the mouse
@@ -28,42 +18,11 @@ It is capable of running real-world LV2 plugins while remaining small enough to 
 
 ---
 
-# Why Luma Exists
-
-The LV2 ecosystem has many excellent hosts — from full DAWs to modular environments.  
-However, in most of them the LV2 hosting logic is deeply embedded inside large and complex codebases.
-
-**Luma exists for a different reason.**
-
-It aims to provide a **small, readable, and correct LV2 host implementation** that focuses on the core mechanics of plugin hosting.
-
-> **Luma is the tiny LV2 host you read to understand LV2.**
-
-The project focuses on:
-
-- clear and minimal host architecture  
-- real-world LV2 compatibility  
-- debugging visibility  
-- readable source code  
-
-Because of this focus, Luma is useful for:
-
-- LV2 plugin developers
-- host developers exploring the LV2 API
-- debugging plugin/host interaction
-- testing LV2 extensions
-- running plugins headless
-
-Luma intentionally avoids becoming a DAW.  
-Instead it remains a **small LV2 laboratory** where the interaction between host, plugin, UI, and extensions can be easily understood.
-
----
-
 # Features
 
 ## Core Hosting
 
-- Multi-instance LV2 plugin hosting
+- Multi-instance LV2/Clap/VST3 plugin hosting
 - JACK audio backend
 - Independent plugin engines
 - Shared worker thread for all plugin instances
@@ -318,7 +277,7 @@ the patchbay or the main window is closed. SIGINT and SIGTERM end it cleanly.
 
 # Luma as a plugin (VST3 and CLAP)
 
-Luma runs as an effect plugin in a DAW: the whole rack. The LV2 plugins are loaded
+Luma runs as an effect plugin in a DAW: the whole rack. The plugins are loaded
 and connected in the patchbay, which is the GUI of the plugin, embedded in the window
 of the host. The plugin has two audio channels and midi in and out; an empty rack
 passes the signal. What is loaded and connected is the state of the plugin: a Luma
@@ -364,20 +323,6 @@ Notes:
 
 ---
 
-# Tests
-
-The tests are in `tests/`. The build line of each one is in the head of its file.
-
-| Test | |
-|---|---|
-| `SessionTest.cpp` | the JSON parser and the session file |
-| `PluginStateTest.cpp` | a session directory as the state block of the plugin |
-| `InternalGraphTest.cpp` | the internal graph and engine, headless (add `-fsanitize=address,undefined` or `-fsanitize=thread`) |
-| `ClapHostTest.cpp` | the CLAP plugin in a minimal host: audio, midi, state, latency, and with `LUMA_GUI=1` the editor |
-| `MakeStateBlob.cpp` | makes the state block for `ClapHostTest` from a session directory |
-
----
-
 # License
 
 BSD-3-Clause
@@ -386,7 +331,7 @@ BSD-3-Clause
 
 # Author
 
-Luma is a compact LV2 host created as a **reference implementation and experimentation platform**.
+Luma is a compact LV2/Clap/VST3 host created as a **reference implementation and experimentation platform**.
 
 ---
 

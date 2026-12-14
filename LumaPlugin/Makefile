@@ -28,8 +28,9 @@ PKG_LIBS   := $(shell pkg-config --libs $(PKGS))
 CXXFLAGS ?= -O2 -fPIC -Wall -std=c++17
 CXXFLAGS += -fvisibility=hidden
 
-LUMA_INCL := -I. -I../Luma -I../LV2Host/BackEnds -I../LV2Host/Engines -I../LV2Host/InterFaces \
-             -I../LV2Host/Host -I../LV2Host -I$(LIB_DIR)include/
+LUMA_INCL := -I. -I../Luma -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
+             -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/LV2Host \
+             -I../LumaHost -I$(THAP_DIR)/clap -I$(THAP_DIR)/vst3 -I$(LIB_DIR)include/
 VST3_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/vst3
 CLAP_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/clap -I$(THAP_DIR)/clap/clap
 
@@ -41,8 +42,8 @@ VST3_TARGET := $(VST3_BUNDLE)/Contents/$(ARCH)/$(PLUGIN_NAME).so
 CLAP_TARGET := $(BUILD_DIR)/$(PLUGIN_NAME).clap
 
 # everything the plugin is built from: the headers of Luma and of the host
-SOURCES := LumaPlugin.cc $(wildcard ../Luma/*.h ../Luma/*.cc ../LV2Host/*.hpp ../LV2Host/*/*.hpp \
-           ../LV2Host/BackEnds/*.cpp)
+SOURCES := LumaPlugin.cc $(wildcard ../Luma/*.h ../Luma/*.cc ../LumaHost/*.hpp ../LumaHost/*/*.hpp \
+           ../LumaHost/BackEnds/*.cpp)
 
 .PHONY: all vst3 clap clean install install-vst3 install-clap
 

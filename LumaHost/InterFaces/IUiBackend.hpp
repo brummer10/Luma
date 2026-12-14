@@ -12,15 +12,14 @@
 #include <string>
 #include <functional>
 
+#include "UiGeometry.hpp"
+
 /****************************************************************
         IUiBackend.hpp - define a UI backend for Luma LV2 host
 
 ****************************************************************/
 
 class IHostUiBridge; 
-
-// position (client area on the screen) and size of a plugin window
-struct UiGeometry { int x = 0, y = 0, w = 0, h = 0; };
 
 class IUiBackend {
 public:

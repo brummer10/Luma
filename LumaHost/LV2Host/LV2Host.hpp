@@ -58,6 +58,7 @@
 #include "LV2HostContext.hpp"
 
 #include "IDspEngine.hpp"
+#include "IPluginInstance.hpp"
 #include "HostActions.hpp"
 #include "IHostUiBridge.hpp"
 #include "IUiBackend.hpp"
@@ -72,7 +73,7 @@ static thread_local LV2Host* current_host = nullptr;
 
 ****************************************************************/
 
-class LV2Host : public IHostUiBridge, public LV2HostState {
+class LV2Host : public IPluginInstance, public IHostUiBridge, public LV2HostState {
 public:
     std::atomic<bool> close_ui{false};
     explicit LV2Host() 
@@ -90,7 +91,7 @@ public:
         closeHost();
     }
 
-    void set_engine(std::unique_ptr<IDspEngine> e) {
+    void set_engine(std::unique_ptr<IDspEngine> e) override {
         #ifndef DEBUG
         engine = std::move(e);
         #else
@@ -106,8 +107,14 @@ public:
         if (b) available_backends[0] = b;
     }
 
-    bool is_nogui() {
+    bool is_nogui() override {
         return !backend || backend->lv2_ui_uri() == nullptr ? true : false;
+    }
+
+    PluginFormat format() const override { return PluginFormat::LV2; }
+
+    bool load(const PluginRef& ref) override {
+        return ref.format == PluginFormat::LV2 && init(ref.id.c_str());
     }
 
     bool init(const char* uri) {
@@ -125,19 +132,19 @@ public:
         return set;
     }
 
-    void set_exit_on_close(bool v) {
+    void set_exit_on_close(bool v) override {
         if (!backend) return;
         backend->set_exit_on_close(v);
     }
     // the GUI is created but not shown (session load, GUI was hidden when saved)
-    void setStartHidden(bool h) { start_hidden = h; }
+    void setStartHidden(bool h) override { start_hidden = h; }
     // position and size of the GUI window the first time it is shown (session load)
-    void setStartGeometry(int x, int y, int w, int h) {
+    void setStartGeometry(int x, int y, int w, int h) override {
         start_geo = {x, y, w, h};
         has_start_geo = true;
     }
 
-    bool initUi() {
+    bool initUi() override {
         select_backend_for_plugin();
         {
             const unsigned long owner = actions_->owner();   // stay above the patchbay
@@ -157,7 +164,7 @@ public:
     // The registry the host lists itself in (before init()). The default is the
     // one of the process; an application that can run several times in a
     // process gives each its own. It has to outlive the host.
-    void setHostActions(HostActions* a) { actions_ = a ? a : &HostActions::global(); }
+    void setHostActions(HostActions* a) override { actions_ = a ? a : &HostActions::global(); }
 
     // let other parts of the application (patchbay) show/hide our GUI
     void register_host_actions() {
@@ -218,7 +225,7 @@ public:
         action_name.clear();
     }
 
-    void closeHost() {
+    void closeHost() override {
         unregister_host_actions();
         if (instance) {
             lilv_instance_deactivate(instance);
@@ -273,20 +280,20 @@ public:
         }
     }
 
-    void setRun() {
+    void setRun() override {
         run.store(true, std::memory_order_release); 
     }
 
-    bool getRun() {
+    bool getRun() override {
         return run.load(); 
     }
 
     // unique name of this instance (the JACK client or graph node name)
-    std::string getInstanceName() const {
+    std::string getInstanceName() const override {
         return engine ? engine->instance_name() : std::string();
     }
 
-    bool isDown() {
+    bool isDown() override {
         return is_down.load(); 
     }
 
@@ -304,7 +311,7 @@ public:
             }
     }
 
-    void runUi() {
+    void runUi() override {
         if (run.load()) {
             if (shutdown_requestet.load()) {
                 //fprintf(stderr, "Exit\n");
@@ -349,7 +356,7 @@ public:
         }
     }
 
-    void request_shutdown() {
+    void request_shutdown() override {
         shutdown_requestet.store(true, std::memory_order_release);
     }
 
@@ -370,6 +377,10 @@ public:
 
     std::vector<InfoPair> get_presets(const char* pluginUri) {
         return ctx->registry.get_presets(pluginUri);
+    }
+
+    PluginInfo get_plugin_info(const char* pluginUri) {
+        return ctx->registry.get_plugin_info(pluginUri);
     }
 
 /****************************************************************
