@@ -2,7 +2,7 @@
  * SessionTest.cpp - headless test of Json.h and Session.h
  *
  * build (from the repository root):
- *   g++ -std=c++17 -O1 -g -Wall -Wextra -ILuma tests/SessionTest.cpp -o /tmp/session_test && /tmp/session_test
+ *   g++ -std=c++17 -O1 -g -Wall -Wextra -ILuma LumaHost/tests/SessionTest.cpp -o /tmp/session_test && /tmp/session_test
  */
 
 #include <cstdio>

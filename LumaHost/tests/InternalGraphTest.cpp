@@ -2,8 +2,8 @@
  * InternalGraphTest.cpp - headless test of InternalGraph / InternalEngine
  *
  * build (from the repository root):
- *   g++ -std=c++17 -O1 -g -pthread -ILV2Host/InterFaces -ILV2Host/Engines \
- *       tests/InternalGraphTest.cpp -o /tmp/graph_test && /tmp/graph_test
+ *   g++ -std=c++17 -O1 -g -pthread -ILumaHost/InterFaces -ILumaHost/Engines \
+ *       LumaHost/tests/InternalGraphTest.cpp -o /tmp/graph_test && /tmp/graph_test
  * add -fsanitize=address,undefined or -fsanitize=thread to look for errors.
  */
 

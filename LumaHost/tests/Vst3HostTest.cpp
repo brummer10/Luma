@@ -3,10 +3,10 @@
  * drives by hand: ports, audio, MIDI, parameters, state, messages, shutdown.
  *
  *   mkdir -p /tmp/vst3t/Test.vst3/Contents/x86_64-linux
- *   g++ -std=c++17 -shared -fPIC -ITHAP/vst3 tests/Vst3TestPlugin.cpp \
+ *   g++ -std=c++17 -shared -fPIC -ITHAP/vst3 LumaHost/tests/Vst3TestPlugin.cpp \
  *       -o /tmp/vst3t/Test.vst3/Contents/x86_64-linux/Test.so
- *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/vst3 -ILV2Host -ILV2Host/Host \
- *       -ILV2Host/InterFaces -ILV2Host/Engines -Itests tests/Vst3HostTest.cpp \
+ *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/vst3 -ILumaHost -ILumaHost/Vst3Host \
+ *       -ILumaHost/InterFaces -ILumaHost/Engines -ILumaHost/tests LumaHost/tests/Vst3HostTest.cpp \
  *       -o /tmp/vst3_host_test -ldl && /tmp/vst3_host_test /tmp/vst3t/Test.vst3
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -40,7 +40,8 @@ static const HostActions::PluginControls* find_controls(const std::vector<HostAc
 }
 
 // a window without a toolkit: records what the host does with it
-struct FakeWindow : IClapWindow {
+struct FakeWindow : IHostWindow {
+    bool resizable = false;                          // what the host told: the GUI can be resized
     bool created = false, shown = false;
     int w = 0, h = 0;
     std::vector<std::pair<int, int>> resizes;
@@ -54,6 +55,7 @@ struct FakeWindow : IClapWindow {
     bool create(int cw, int ch, const std::string&) override { created = true; w = cw; h = ch; return true; }
     unsigned long native() override { return 0xBEEF; }
     void resize(int nw, int nh) override { w = nw; h = nh; resizes.push_back({nw, nh}); }
+    void is_resizeable(bool v) override { resizable = v; }
     void show() override { shown = true; }
     void hide() override { shown = false; }
     bool visible() const override { return shown; }
@@ -106,13 +108,14 @@ int main(int argc, char** argv) {
         Vst3Host& h = *L.host;
         CHECK(h.format() == PluginFormat::VST3);
         CHECK(e->name == "Test Gain");
-        // the main bus only: the aux bus is not active by default
-        CHECK(e->audio_in.size() == 2 && e->audio_in.count("in_L") && e->audio_in.count("in_R"));
+        // the main bus and the aux bus (a sidechain, mono): the host activates both
+        CHECK(e->audio_in.size() == 3 && e->audio_in.count("in_L") && e->audio_in.count("in_R"));
+        CHECK(e->audio_in.count("in_Sidechain"));
         CHECK(e->audio_out.size() == 2 && e->audio_out.count("out_L") && e->audio_out.count("out_R"));
         CHECK(e->midi_in.count("midi_in") && e->midi_out.count("midi_out"));
         CHECK(e->latency == 64);
         CHECK(ivar("test_max_block") == 8192 && dvar("test_sample_rate") == 48000.0);
-        CHECK(ivar("test_active_buses_in") == 1);
+        CHECK(ivar("test_active_buses_in") == 2);
         CHECK(h.initUi());
         h.setRun();
         CHECK(e->active);
@@ -263,6 +266,7 @@ int main(int argc, char** argv) {
         h.setRun();
         CHECK(fw && fw->created && !h.is_nogui());
         CHECK(fw->w == 320 && fw->h == 200);                  // the size the view gave
+        CHECK(fw->resizable);                                 // the view can resize: the window may be resized
         CHECK(ivar("test_view_attached") == attached0 + 1);
         CHECK(*(unsigned long*)sym("test_view_parent") == 0xBEEF);
         CHECK(ivar("test_view_frame_set") >= 1);              // the frame was set before the view was attached

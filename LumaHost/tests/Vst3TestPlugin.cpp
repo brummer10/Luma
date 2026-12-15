@@ -2,7 +2,7 @@
  * Vst3TestPlugin.cpp - a small VST3 plugin for the tests of Vst3Host
  *
  *   mkdir -p /tmp/vst3t/Test.vst3/Contents/x86_64-linux
- *   g++ -std=c++17 -shared -fPIC -ITHAP/vst3 tests/Vst3TestPlugin.cpp \
+ *   g++ -std=c++17 -shared -fPIC -ITHAP/vst3 LumaHost/tests/Vst3TestPlugin.cpp \
  *       -o /tmp/vst3t/Test.vst3/Contents/x86_64-linux/Test.so
  *
  * Two classes: "Test Gain" (processor and controller in one component) and
@@ -167,7 +167,7 @@ struct Comp : v3_component_cpp, Shared {      // the function table has to be at
             if (idx > 1 || (dir == V3_OUTPUT && idx > 0)) return V3_INVALID_ARG;
             info->channel_count = idx == 0 ? 2 : 1;
             info->bus_type = idx == 0 ? V3_MAIN : V3_AUX;
-            info->flags = idx == 0 ? V3_DEFAULT_ACTIVE : 0;           // the aux is not active by default
+            info->flags = idx == 0 ? V3_DEFAULT_ACTIVE : 0;           // the aux is not active by default, the host activates it
         } else {
             if (idx > 0) return V3_INVALID_ARG;
             info->channel_count = 1;

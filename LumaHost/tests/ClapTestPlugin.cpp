@@ -1,7 +1,7 @@
 /*
  * ClapTestPlugin.cpp - a small CLAP plugin for the tests of ClapHost
  *
- *   g++ -std=c++17 -shared -fPIC -ITHAP/clap tests/ClapTestPlugin.cpp -o /tmp/clapt/test.clap
+ *   g++ -std=c++17 -shared -fPIC -ITHAP/clap LumaHost/tests/ClapTestPlugin.cpp -o /tmp/clapt/test.clap
  *
  * Stereo in/out (gain 0.5), a mono sidechain input, a note input and a note
  * output (the input is echoed), a latency of 64 samples, a state of one value.

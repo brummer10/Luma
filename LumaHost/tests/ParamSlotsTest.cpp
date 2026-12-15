@@ -4,8 +4,8 @@
  * ParamSlots with fake plugins: the slots, the names, what the host sets, and
  * that a slot stays a knob when the state is loaded again.
  *
- * Build:  g++ -std=c++17 -O1 -g -pthread -ILuma -ILV2Host/InterFaces -ITHAP \
- *             tests/ParamSlotsTest.cpp -o /tmp/param_slots_test && /tmp/param_slots_test
+ * Build:  g++ -std=c++17 -O1 -g -pthread -ILuma -ILumaHost/InterFaces -ITHAP \
+ *             LumaHost/tests/ParamSlotsTest.cpp -o /tmp/param_slots_test && /tmp/param_slots_test
  * Add -fsanitize=address,undefined or -fsanitize=thread to look for more.
  */
 

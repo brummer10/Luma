@@ -4,7 +4,7 @@
  * Lists the CLAP plugins of the search path (or of the directories given as
  * arguments) and checks the scanner on the way.
  *
- *   g++ -std=c++17 -ITHAP/clap -ILV2Host/Host tests/ClapScanTest.cpp -o ClapScanTest -ldl
+ *   g++ -std=c++17 -ITHAP/clap -ILumaHost/ClapHost LumaHost/tests/ClapScanTest.cpp -o ClapScanTest -ldl
  *   ./ClapScanTest                        # $CLAP_PATH or the default directories
  *   ./ClapScanTest LumaPlugin/build       # these directories
  *

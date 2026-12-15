@@ -2,11 +2,11 @@
  * ClapHostProcessTest.cpp - ClapHost with the test plugin and an engine that
  * the test drives by hand: ports, audio, MIDI, latency, state, shutdown.
  *
- *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/clap -ILV2Host -ILV2Host/Host \
- *       -ILV2Host/InterFaces -ILV2Host/Engines tests/ClapTestPlugin.cpp -shared -fPIC \
+ *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/clap -ILumaHost -ILumaHost/ClapHost \
+ *       -ILumaHost/InterFaces -ILumaHost/Engines LumaHost/tests/ClapTestPlugin.cpp -shared -fPIC \
  *       -o /tmp/clapt/test.clap
- *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/clap -ILV2Host -ILV2Host/Host \
- *       -ILV2Host/InterFaces -ILV2Host/Engines tests/ClapHostProcessTest.cpp \
+ *   g++ -std=c++17 -O1 -g -Wall -Wextra -pthread -ITHAP/clap -ILumaHost -ILumaHost/ClapHost \
+ *       -ILumaHost/InterFaces -ILumaHost/Engines LumaHost/tests/ClapHostProcessTest.cpp \
  *       -o /tmp/clap_process_test -ldl && /tmp/clap_process_test /tmp/clapt/test.clap
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -89,7 +89,8 @@ struct TestEngine : IDspEngine {
 };
 
 // a window without a toolkit: records what the host does with it
-struct FakeWindow : IClapWindow {
+struct FakeWindow : IHostWindow {
+    bool resizable = false;                          // what the host told: the GUI can be resized
     bool created = false, shown = false, destroyed = false;
     int w = 0, h = 0;
     std::vector<std::pair<int, int>> resizes;
@@ -103,6 +104,7 @@ struct FakeWindow : IClapWindow {
     bool create(int cw, int ch, const std::string&) override { created = true; w = cw; h = ch; return true; }
     unsigned long native() override { return 0xBEEF; }
     void resize(int nw, int nh) override { w = nw; h = nh; resizes.push_back({nw, nh}); }
+    void is_resizeable(bool v) override { resizable = v; }
     void show() override { shown = true; }
     void hide() override { shown = false; }
     bool visible() const override { return shown; }
@@ -333,6 +335,7 @@ int main(int argc, char** argv) {
         CHECK(fw && fw->created && !h.is_nogui());
         CHECK(*var("test_gui_created") == created0 + 1);
         CHECK(fw->w == 320 && fw->h == 200);              // the size the plugin gave
+        CHECK(fw->resizable);                              // the plugin can resize: the window may be resized
         CHECK((unsigned long)*(unsigned long*)lib_sym(path, "test_gui_parent") == 0xBEEF);
         CHECK(*var("test_gui_set_size_calls") == 1);      // the plugin can resize: told its size
         CHECK(fw->shown && fw->transient != ~0ul);        // shown, above the patchbay

@@ -4,7 +4,7 @@
  * Lists the VST3 plugins of the search path (or of the directories given as
  * arguments) and checks the scanner on the way.
  *
- *   g++ -std=c++17 -ITHAP/vst3 -ILV2Host/Host tests/Vst3ScanTest.cpp -o Vst3ScanTest -ldl
+ *   g++ -std=c++17 -ITHAP/vst3 -ILumaHost/Vst3Host LumaHost/tests/Vst3ScanTest.cpp -o Vst3ScanTest -ldl
  *   ./Vst3ScanTest                 # $VST3_PATH or the default directories
  *   ./Vst3ScanTest bin             # these directories
  *

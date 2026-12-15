@@ -1,0 +1,66 @@
+#!/bin/sh
+#
+# Builds and runs the tests of LumaHost (and the tests of the session code of Luma).
+# Run it from anywhere, it changes to the root of the repository itself:
+#
+#   LumaHost/tests/run_tests.sh [output directory]      (default: $TMPDIR/luma-tests)
+#
+# Needs a C++17 compiler and the THAP submodule (headers of CLAP and VST3):
+#
+#   git submodule update --init THAP
+#
+# The two plugins of the tests (a CLAP and a VST3 plugin with a GUI, parameters,
+# state and a latency) are built from LumaHost/tests/*TestPlugin.cpp. Not run here
+# (they need Luma.clap, a session and an LV2 plugin, see the header of the file):
+# ClapHostTest.cpp.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+cd "$(dirname "$0")/../.." || exit 2
+OUT="${1:-${TMPDIR:-/tmp}/luma-tests}"
+CXX="${CXX:-g++}"
+FLAGS="-std=c++17 -O1 -g -Wall -Wextra -pthread"
+
+if [ ! -f THAP/clap/clap/clap.h ] || [ ! -d THAP/vst3/travesty ]; then
+    echo "THAP is missing: git submodule update --init THAP"
+    exit 2
+fi
+
+HOST="-ILumaHost/InterFaces -ILumaHost/Engines"
+CLAP="-ITHAP/clap -ILumaHost/ClapHost $HOST"
+VST3="-ITHAP/vst3 -ILumaHost/Vst3Host $HOST -ILumaHost/tests"
+
+mkdir -p "$OUT/clap" "$OUT/vst3/Test.vst3/Contents/x86_64-linux" || exit 2
+pass=0
+fail=0
+
+# step NAME COMMAND...: the result is shown, the output of a failing step too
+step() {
+    name="$1"; shift
+    if "$@" > "$OUT/$name.log" 2>&1; then
+        printf '  ok     %s\n' "$name"
+        pass=$((pass + 1))
+    else
+        printf '  FAILED %s   (%s/%s.log)\n' "$name" "$OUT" "$name"
+        tail -n 8 "$OUT/$name.log" | sed 's/^/           /'
+        fail=$((fail + 1))
+    fi
+}
+
+echo "building into $OUT"
+step build-clap-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/clap LumaHost/tests/ClapTestPlugin.cpp -o "$OUT/clap/test.clap"
+step build-vst3-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/vst3 LumaHost/tests/Vst3TestPlugin.cpp -o "$OUT/vst3/Test.vst3/Contents/x86_64-linux/Test.so"
+
+echo "running"
+step internal-graph   sh -c "$CXX $FLAGS $HOST LumaHost/tests/InternalGraphTest.cpp -o '$OUT/graph_test' && '$OUT/graph_test'"
+step session          sh -c "$CXX $FLAGS -ILuma LumaHost/tests/SessionTest.cpp -o '$OUT/session_test' && '$OUT/session_test'"
+step plugin-state     sh -c "$CXX $FLAGS -ILuma LumaHost/tests/PluginStateTest.cpp -o '$OUT/plugin_state_test' && '$OUT/plugin_state_test'"
+step param-slots      sh -c "$CXX $FLAGS -ILuma $HOST -ITHAP LumaHost/tests/ParamSlotsTest.cpp -o '$OUT/param_slots_test' && '$OUT/param_slots_test'"
+step clap-scanner     sh -c "$CXX -std=c++17 $CLAP LumaHost/tests/ClapScanTest.cpp -o '$OUT/clap_scan' -ldl && '$OUT/clap_scan' '$OUT/clap'"
+step vst3-scanner     sh -c "$CXX -std=c++17 $VST3 LumaHost/tests/Vst3ScanTest.cpp -o '$OUT/vst3_scan' -ldl && '$OUT/vst3_scan' '$OUT/vst3'"
+step clap-host        sh -c "$CXX $FLAGS $CLAP LumaHost/tests/ClapHostProcessTest.cpp -o '$OUT/clap_host_test' -ldl && '$OUT/clap_host_test' '$OUT/clap/test.clap'"
+step vst3-host        sh -c "$CXX $FLAGS $VST3 LumaHost/tests/Vst3HostTest.cpp -o '$OUT/vst3_host_test' -ldl && '$OUT/vst3_host_test' '$OUT/vst3/Test.vst3'"
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

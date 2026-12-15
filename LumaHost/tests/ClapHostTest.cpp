@@ -9,8 +9,8 @@
  *   - with LUMA_GUI=1 and a display: the editor in a window of the host, bigger,
  *     closed and opened again
  *
- *   g++ -std=c++17 -ITHAP/clap -ITHAP/clap/clap tests/ClapHostTest.cpp -o ClapHostTest -ldl -lX11
- *   g++ -std=c++17 -ILuma tests/MakeStateBlob.cpp -o MakeStateBlob
+ *   g++ -std=c++17 -ITHAP/clap -ITHAP/clap/clap LumaHost/tests/ClapHostTest.cpp -o ClapHostTest -ldl -lX11
+ *   g++ -std=c++17 -ILuma LumaHost/tests/MakeStateBlob.cpp -o MakeStateBlob
  *   ./MakeStateBlob <session directory> <blob>
  *   ./ClapHostTest LumaPlugin/build/Luma.clap <blob>
  *   LUMA_GUI=1 ./ClapHostTest LumaPlugin/build/Luma.clap <blob>

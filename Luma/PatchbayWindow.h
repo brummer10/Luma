@@ -688,6 +688,14 @@ private:
         return best;
     }
 
+    bool is_connected(std::string p) {
+        for (size_t i = 0; i < snap.links.size(); ++i) {
+            if (snap.links[i].out == p) return true;
+            if (snap.links[i].in == p) return true;
+        }
+        return false;
+    }
+
     static bool compatible(const PortHit& from, const PbPort* to, bool to_is_output) {
         return to && to_is_output != from.is_output && to->is_midi == from.port->is_midi;
     }
@@ -830,13 +838,14 @@ private:
 
                     bool target = drag == Drag::Link && compatible(link_from, v[i], output);
                     bool hot = target && std::hypot(wmx - px, wmy - py) < 12;
+                    bool connected = is_connected(v[i]->full);
 
                     port_color(cr, v[i]->is_midi);
                     cairo_arc(cr, px, py, hot ? 6.5 : 4.5, 0, 2 * M_PI);
-                    cairo_fill(cr);
+                    connected ? cairo_fill(cr) : cairo_stroke(cr);
                     if (hot) {
-                        cairo_set_source_rgb(cr, 1, 1, 1);
                         cairo_arc(cr, px, py, 8, 0, 2 * M_PI);
+                        cairo_set_source_rgb(cr, 1, 1, 1);
                         cairo_set_line_width(cr, 1.5);
                         cairo_stroke(cr);
                     }
