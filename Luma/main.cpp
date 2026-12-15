@@ -256,6 +256,7 @@ void createWindow(Xputty *app) {
     lrelease = plugin_view->func.button_release_callback;
     plugin_view->func.button_release_callback = check_presets;
     plugin_view->func.double_click_callback = load_plugin;
+    listview_set_check_file(plugin_view, 0);
     //plugin_view->func.value_changed_callback = check_presets;
 
     Widget_t* list = plugin_view->childlist->childs[0];

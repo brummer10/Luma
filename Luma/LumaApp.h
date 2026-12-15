@@ -538,6 +538,7 @@ public:
         }
 
         listview_set_scale_factor(dock_view, 0.24);
+        listview_set_check_file(dock_view, 0);
         dock_lrelease = dock_view->func.button_release_callback;
         dock_view->func.button_release_callback = dock_check_presets;
         dock_view->func.double_click_callback = dock_load_click;
