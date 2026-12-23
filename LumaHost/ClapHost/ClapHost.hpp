@@ -88,6 +88,11 @@ public:
         window_factory = std::move(f);
     }
 
+    // runs a call in the thread of runUi() and waits for it; without it (tests)
+    // the caller has to be that thread
+    using MainThreadRunner = std::function<bool(std::function<bool()>)>;
+    void set_main_thread_runner(MainThreadRunner r) { runner_ = std::move(r); }
+
     void setStartHidden(bool hidden) override { start_hidden = hidden; }
     void setStartGeometry(int x, int y, int w, int h) override {
         start_geo.x = x; start_geo.y = y; start_geo.w = w; start_geo.h = h;
@@ -149,6 +154,7 @@ public:
 
     void closeHost() override {
         if (closed.exchange(true)) return;
+        alive_->store(false);
         shutdown.store(true, std::memory_order_release);
         unregister_host_actions();
         // no process() runs after this
@@ -156,6 +162,8 @@ public:
         close_gui();
         if (plugin) {
             if (processing) {
+                // an [audio-thread] call; process() has ended, so this thread takes that role
+                AudioScope scope;
                 if (plugin->stop_processing) plugin->stop_processing(plugin);
                 processing = false;
             }
@@ -519,11 +527,7 @@ private:
     }
 
     void process(uint32_t nframes) {
-        // is_audio_thread() is true while the plugin runs in here, whatever thread calls us
-        struct AudioScope {
-            AudioScope() { audio_thread_flag() = true; }
-            ~AudioScope() { audio_thread_flag() = false; }
-        } scope;
+        AudioScope scope;           // whatever thread calls us
         if (shutdown.load(std::memory_order_acquire) || !plugin) return;
         if (!processing) {
             if (plugin->start_processing && !plugin->start_processing(plugin)) return;
@@ -926,6 +930,12 @@ private:
         return f;
     }
 
+    // is_audio_thread() is true while one of these lives in the calling thread
+    struct AudioScope {
+        AudioScope() { audio_thread_flag() = true; }
+        ~AudioScope() { audio_thread_flag() = false; }
+    };
+
     static ClapHost* self(const clap_host_t* h) { return static_cast<ClapHost*>(h->host_data); }
 
     static bool ct_is_main(const clap_host_t*) { return !audio_thread_flag(); }
@@ -1049,8 +1059,17 @@ private:
         e.set_control = [this](uint32_t port, float v) { set_control(port, v); };
         e.get_control = [this](uint32_t port) { return get_control(port); };
         e.path = plugin_path;
-        e.save_state = [this](const std::string& dir) { return save_state(dir); };
-        e.restore_state = [this](const std::string& dir) { return restore_state(dir); };
+        e.state_unlocked = true;
+        // state calls belong to the main thread of CLAP. alive: the host can be
+        // gone before the queued call runs
+        e.save_state = [this, run_in = runner_, alive = alive_](const std::string& dir) {
+            auto f = [this, alive, dir]() { return alive->load() && save_state(dir); };
+            return run_in ? run_in(f) : f();
+        };
+        e.restore_state = [this, run_in = runner_, alive = alive_](const std::string& dir) {
+            auto f = [this, alive, dir]() { return alive->load() && restore_state(dir); };
+            return run_in ? run_in(f) : f();
+        };
         actions_->add(action_name, std::move(e));
     }
 
@@ -1109,6 +1128,8 @@ private:
 
     // the GUI
     std::function<std::unique_ptr<IHostWindow>()> window_factory;
+    MainThreadRunner runner_;
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
     std::unique_ptr<IHostWindow> window;
     const clap_plugin_gui_t* gui = nullptr;
     bool gui_created = false;

@@ -57,6 +57,7 @@ public:
         std::function<void(std::vector<CtrlInfo>&)> list_controls;  // the knobs of the plugin
         std::function<void(uint32_t, float)> set_control;           // port, value
         std::function<float(uint32_t)> get_control;
+        bool state_unlocked = false;       // save/restore_state check themselves that the host lives
         unsigned seq = 0;                  // registration order
     };
 
@@ -176,16 +177,32 @@ public:
         return it == entries().end() ? std::string() : it->second.path;
     }
 
+    // state_unlocked: called without the lock, it waits for the UI thread,
+    // which may wait for the lock in remove()
     bool save_state(const std::string& name, const std::string& dir) {
-        std::lock_guard<std::mutex> l(mtx());
-        auto it = entries().find(name);
-        return it != entries().end() && it->second.save_state && it->second.save_state(dir);
+        std::function<bool(const std::string&)> f;
+        {
+            std::lock_guard<std::mutex> l(mtx());
+            auto it = entries().find(name);
+            if (it == entries().end() || !it->second.save_state) return false;
+            if (!it->second.state_unlocked) return it->second.save_state(dir);
+            f = it->second.save_state;
+        }
+        return f && f(dir);
     }
 
+    // state_unlocked: called without the lock, it waits for the UI thread,
+    // which may wait for the lock in remove()
     bool restore_state(const std::string& name, const std::string& dir) {
-        std::lock_guard<std::mutex> l(mtx());
-        auto it = entries().find(name);
-        return it != entries().end() && it->second.restore_state && it->second.restore_state(dir);
+        std::function<bool(const std::string&)> f;
+        {
+            std::lock_guard<std::mutex> l(mtx());
+            auto it = entries().find(name);
+            if (it == entries().end() || !it->second.restore_state) return false;
+            if (!it->second.state_unlocked) return it->second.restore_state(dir);
+            f = it->second.restore_state;
+        }
+        return f && f(dir);
     }
 
     // ask all hosts to end

@@ -282,6 +282,7 @@ public:
             case PluginFormat::CLAP: {
                 ClapHost* clap = mh.create_instance<ClapHost>();
                 cur_host = clap;
+                clap->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
                 // the GUI of the plugin goes into a window of this application
                 #ifndef NOGUI
                 if (gui) clap->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
@@ -316,12 +317,16 @@ public:
             }
             #endif
         }
-        if (!cur_host->load(ref)) {
-            fprintf(stderr, "Failed to init plugin\n");
-            return false;
-        }
-        if (cur_host->initUi()) cur_host->setRun();
-        return true;
+        IPluginInstance* h = cur_host;
+        auto start = [h, &ref]() {
+            if (!h->load(ref)) return false;
+            if (h->initUi()) h->setRun();
+            return true;
+        };
+        // CLAP: load and GUI in the same thread which later runs the plugin
+        const bool ok = ref.format == PluginFormat::CLAP ? mh.invoke(start) : start();
+        if (!ok) fprintf(stderr, "Failed to init plugin\n");
+        return ok;
     }
 
     std::string& loadPluginByNameOrUri(std::string name, Xputty *xapp) {

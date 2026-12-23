@@ -17,6 +17,9 @@
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <future>
+#include <mutex>
 
 /****************************************************************
     MultiHost.hpp - run multiple plugin UI's in one UI thred
@@ -32,8 +35,10 @@ public:
         auto host = std::make_unique<T>();
         auto ptr = host.get();
         // add host to pending vector
-        pending.push_back(std::move(host));
-        pending_ready.store(true, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> l(queue_mtx);
+            pending.push_back(std::move(host));
+        }
 
         bool expected = false;
         if (ui_is_running.compare_exchange_strong(expected, true)) {
@@ -43,15 +48,33 @@ public:
         return ptr;
     }
 
+    // Run fn in the UI thread and wait for the result. For plugin formats that
+    // need one "main thread" for all calls (CLAP). The caller is blocked while
+    // fn runs, so fn may create widgets.
+    bool invoke(std::function<bool()> fn) {
+        if (!run.load() || std::this_thread::get_id() == ui_thread.get_id())
+            return fn();
+        std::packaged_task<bool()> task(std::move(fn));
+        std::future<bool> done = task.get_future();
+        {
+            std::lock_guard<std::mutex> l(queue_mtx);
+            tasks.push_back(std::move(task));
+        }
+        return done.get();
+    }
+
     void run_ui() {
         while (run.load()) {
             // move new plugs to hosts vector, if needed
-            if (pending_ready.exchange(false, std::memory_order_acquire)) {
+            std::vector<std::packaged_task<bool()>> todo;
+            {
+                std::lock_guard<std::mutex> l(queue_mtx);
                 for (auto& h : pending)
                     hosts.push_back(std::move(h));
-
                 pending.clear();
+                todo.swap(tasks);
             }
+            for (auto& t : todo) t();     // not under the lock
 
             for (auto it = hosts.begin(); it != hosts.end();) {
                 auto& h = *it;
@@ -100,7 +123,8 @@ public:
 private:
     std::vector<std::unique_ptr<IPluginInstance>> hosts;
     std::vector<std::unique_ptr<IPluginInstance>> pending;
-    std::atomic<bool> pending_ready{false};
+    std::vector<std::packaged_task<bool()>> tasks;
+    std::mutex queue_mtx;                   // pending and tasks
     std::thread ui_thread;
     std::atomic<bool> ui_is_running{false};
     std::atomic<bool> run{false};
