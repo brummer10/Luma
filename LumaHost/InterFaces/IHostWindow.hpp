@@ -17,7 +17,8 @@
 /****************************************************************
     IHostWindow.hpp - the top level window Clap/VST3-Host embeds the GUI of a
                       plugin into. The Host knows nothing about the
-                      toolkit, XputtyHostWindow is the libxputty one.
+                      toolkit, X11HostWindow is the plain Xlib one,
+                      XputtyHostWindow the libxputty one.
 
     Sizes are the size of the client area, the plugin gets all of it.
 ****************************************************************/
@@ -51,6 +52,10 @@ public:
     virtual void set_resize_callback(std::function<void(int, int)> cb) = 0;
     // the window was hidden from outside (the X of the window manager)
     virtual void set_hidden_callback(std::function<void()> cb) = 0;
+
+    // handle the events of the window, called by the host in the UI thread.
+    // Not needed when the toolkit has its own event loop.
+    virtual void pump() {}
 
     virtual void destroy() = 0;
 };

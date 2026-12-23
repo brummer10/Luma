@@ -844,6 +844,7 @@ private:
     // what other threads asked for, in the thread of runUi()
     void service_gui() {
         if (!gui || !window) return;
+        window->pump();
         if (user_hidden.exchange(false) && shown.load()) {
             // the user closed the window: the plugin is told, with exit on close it ends
             shown.store(false);

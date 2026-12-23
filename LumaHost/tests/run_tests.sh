@@ -12,7 +12,7 @@
 # The two plugins of the tests (a CLAP and a VST3 plugin with a GUI, parameters,
 # state and a latency) are built from LumaHost/tests/*TestPlugin.cpp. Not run here
 # (they need Luma.clap, a session and an LV2 plugin, see the header of the file):
-# ClapHostTest.cpp.
+# ClapHostTest.cpp. With the JACK and lilv headers Luma without GUI is built too.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
@@ -50,6 +50,16 @@ step() {
 echo "building into $OUT"
 step build-clap-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/clap LumaHost/tests/ClapTestPlugin.cpp -o "$OUT/clap/test.clap"
 step build-vst3-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/vst3 LumaHost/tests/Vst3TestPlugin.cpp -o "$OUT/vst3/Test.vst3/Contents/x86_64-linux/Test.so"
+
+# the build without GUI, it needs the JACK and lilv headers
+if pkg-config --exists jack lilv-0 2>/dev/null; then
+    step build-nogui  $CXX -std=c++17 -Wall -Wextra -pthread -DNOGUI $CLAP $VST3 \
+        -ILuma -ILumaHost -ILumaHost/LV2Host -ILumaHost/BackEnds \
+        $(pkg-config --cflags jack lilv-0) Luma/NoGui/main.cpp -o "$OUT/luma-nogui" \
+        $(pkg-config --libs jack lilv-0) -ldl
+else
+    echo "  skip   build-nogui (no JACK or lilv headers)"
+fi
 
 echo "running"
 step internal-graph   sh -c "$CXX $FLAGS $HOST LumaHost/tests/InternalGraphTest.cpp -o '$OUT/graph_test' && '$OUT/graph_test'"

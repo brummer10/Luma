@@ -1113,6 +1113,7 @@ private:
     // what other threads asked for, in the thread of runUi()
     void service_gui() {
         if (!view || !window) return;
+        window->pump();
         if (user_hidden.exchange(false) && shown.load()) {
             // the user closed the window: with exit on close the instance ends
             shown.store(false);
