@@ -240,6 +240,7 @@ void createWindow(Xputty *app) {
     combobox_add_entry(format_box, "LV2");
     combobox_add_entry(format_box, "CLAP");
     combobox_add_entry(format_box, "VST3");
+    combobox_add_entry(format_box, "VST2");
     combobox_set_active_entry(format_box, 0);
     format_box->func.expose_callback = draw_combobox;
     format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;

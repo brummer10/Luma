@@ -117,6 +117,8 @@ public:
     // Actions of the menu on the background of the window: 0 open session,
     // 1 save session, 2 save session as. The widget is the parent for dialogs.
     std::function<void(int, Widget_t*)> on_session_action;
+    // another channel layout for a plugin ("4/2"), picked in the menu of its node
+    std::function<void(const std::string&, const std::string&)> on_layout;
 
     // The patchbay is the main window of the application: closing it ends the
     // application and Esc does not hide it. Has to be called before show().
@@ -286,6 +288,9 @@ private:
     Widget_t* bg_menu = nullptr; // context menu of the background
     Widget_t* menu = nullptr; // context menu of a Luma node
     std::string menu_node; // node the menu was opened for
+    std::vector<std::string> menu_layouts;              // the entries after the first two
+    std::map<std::string, Widget_t*> layout_menus;
+    std::map<std::string, std::string> menu_texts;      // their labels, never move
     double mx = 0, my = 0; // mouse, screen coordinates
     double wmx = 0, wmy = 0; // mouse, world (graph) coordinates
     Drag drag = Drag::Idle;
@@ -961,6 +966,32 @@ private:
         else if (on_session_action) on_session_action(item, win);
     }
 
+    // the menu of a node: one for every set of entries, made when first used
+    Widget_t* node_menu(const std::string& id) {
+        menu_layouts = actions->layouts(id);
+        if (menu_layouts.empty()) return menu;
+        const std::string current = actions->layout(id);
+        std::string key = current;
+        for (const auto& l : menu_layouts) key += " " + l;
+        Widget_t*& m = layout_menus[key];
+        if (!m) {
+            m = create_menu(win, 25);
+            menu_add_item(m, "Show / Hide GUI");
+            menu_add_item(m, "Close plugin");
+            for (const auto& l : menu_layouts) {
+                const size_t slash = l.find('/');
+                const std::string text = l.substr(0, slash) + " in / " + l.substr(slash + 1) + " out"
+                                       + (l == current ? "  (active)" : "");
+                std::string& label = menu_texts[text];  // libxputty keeps the pointer
+                label = text;
+                menu_add_item(m, label.c_str());
+            }
+            m->func.button_release_callback = &PatchbayWindow::menu_cb;
+            m->parent_struct = this;
+        }
+        return m;
+    }
+
     void on_menu(int item) {
         if (menu_node.empty()) return;
         std::string id = menu_node;
@@ -972,6 +1003,8 @@ private:
                 actions->toggle_ui(id);
             actions->close_host(id);
         }
+        else if (item - 2 < (int)menu_layouts.size() && on_layout)
+            on_layout(id, menu_layouts[item - 2]);
         redraw();
     }
 
@@ -1070,7 +1103,8 @@ private:
             int n = open ? header_node_at(wmx, wmy) : -1;
             if (n >= 0) {
                 menu_node = nodes[n].id;
-                contex_menu_show(win, menu, 2, e);
+                Widget_t* m = node_menu(menu_node);     // fills menu_layouts
+                contex_menu_show(win, m, 2 + (int)menu_layouts.size(), e);
             } else if (!open || cable_at(wmx, wmy) < 0) {
                 contex_menu_show(win, bg_menu, 4, e);
             }

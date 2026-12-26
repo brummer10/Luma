@@ -24,6 +24,7 @@
 #include "MultiHost.hpp"
 #include "ClapHost.hpp"
 #include "Vst3Host.hpp"
+#include "Vst2Host.hpp"
 #include "LV2Host.hpp"
 #ifndef ISPLUG
 #include "JackEngine.hpp"
@@ -36,12 +37,12 @@
 #include "XputtyUiBackend.cpp"
 #include "StubGuiBackend.cpp"
 #include "InternalUiBackend.cpp"
+#include "XputtyHostWindow.hpp"
 #if defined(HAVE_GTK2)
 #include "GTK2UiBackend.cpp"
 #endif
 #endif
 
-#include "XputtyHostWindow.hpp"
 #include "xwidgets.h"
 #include "xmessage-dialog.h"
 #include "TextEntry.h"
@@ -101,6 +102,9 @@ public:
     std::vector<Vst3PluginInfo> vst3_info;
     std::vector<InfoPair> all_vst3;
     bool vst3_scanned = false;
+    std::vector<Vst2PluginInfo> vst2_info;
+    std::vector<InfoPair> all_vst2;
+    bool vst2_scanned = false;
     PluginFormat main_format = PluginFormat::LV2;   // the list of the main window
     std::vector<InfoPair> current_presets;
     std::string find_uri;
@@ -132,9 +136,11 @@ public:
         session.load_plugin = [this](const SessionPlugin& p) -> std::string {
             PluginRef ref;
             ref.id = p.uri;
+            ref.layout = p.layout;
             ref.path = p.path;
             if (p.format == "clap") ref.format = PluginFormat::CLAP;
             else if (p.format == "vst3") ref.format = PluginFormat::VST3;
+            else if (p.format == "vst2") ref.format = PluginFormat::VST2;
             else if (p.format != "lv2") return "";          // a format this Luma does not know
             if (!loadPlugin(ref, app, !p.gui || hide_plugin_guis, &p) || !cur_host) return "";
             return cur_host->getInstanceName();
@@ -148,6 +154,10 @@ public:
             else patchbay.hide();
         };
         patchbay.build_dock = [this](Widget_t* parent, int dock_y) { build_dock(parent, dock_y); };
+        patchbay.on_layout = [this](const std::string& name, const std::string& layout) {
+            std::string err;
+            if (!session.change_layout(name, layout, err)) fprintf(stderr, "luma: %s\n", err.c_str());
+        };
         patchbay.on_session_action = [this](int action, Widget_t* parent) {
             if (action == 0) session_open_dialog(parent);
             else if (action == 1) session_save(parent);
@@ -211,9 +221,24 @@ public:
         vst3_scanned = true;
     }
 
+    void ensure_vst2() {
+        if (vst2_scanned) return;
+        vst2_info.clear();
+        all_vst2.clear();
+        for (auto& c : Vst2Scanner().scan()) {
+            bool known = false;
+            for (auto& k : vst2_info) known = known || k.id == c.id;
+            if (known) continue;
+            vst2_info.push_back(c);
+            all_vst2.push_back({c.id, c.name});
+        }
+        vst2_scanned = true;
+    }
+
     // the format of an entry of the ComboBox of a browser
     static PluginFormat format_from_index(int i) {
-        return i == 1 ? PluginFormat::CLAP : i == 2 ? PluginFormat::VST3 : PluginFormat::LV2;
+        return i == 1 ? PluginFormat::CLAP : i == 2 ? PluginFormat::VST3
+             : i == 3 ? PluginFormat::VST2 : PluginFormat::LV2;
     }
 
     // the plugins a browser lists for a format
@@ -225,6 +250,10 @@ public:
         if (f == PluginFormat::VST3) {
             ensure_vst3();
             return all_vst3;
+        }
+        if (f == PluginFormat::VST2) {
+            ensure_vst2();
+            return all_vst2;
         }
         return all_plugins;
     }
@@ -241,6 +270,10 @@ public:
         } else if (f == PluginFormat::VST3) {
             ensure_vst3();
             for (auto& c : vst3_info)
+                if (c.id == id) { r.path = c.path; break; }
+        } else if (f == PluginFormat::VST2) {
+            ensure_vst2();
+            for (auto& c : vst2_info)
                 if (c.id == id) { r.path = c.path; break; }
         }
         return r;
@@ -276,6 +309,15 @@ public:
                 // the GUI of the plugin goes into a window of this application
                 #ifndef NOGUI
                 if (gui) v3->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                #endif
+                break;
+            }
+            case PluginFormat::VST2: {
+                Vst2Host* v2 = mh.create_instance<Vst2Host>();
+                cur_host = v2;
+                v2->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
+                #ifndef NOGUI
+                if (gui) v2->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
                 #endif
                 break;
             }
@@ -323,8 +365,10 @@ public:
             if (h->initUi()) h->setRun();
             return true;
         };
-        // CLAP: load and GUI in the same thread which later runs the plugin
-        const bool ok = ref.format == PluginFormat::CLAP ? mh.invoke(start) : start();
+        // CLAP, VST3 and VST2: load and GUI in the thread which later runs the plugin.
+        // JUCE takes that one as its message thread, a load from another one hangs.
+        const bool own_thread = ref.format != PluginFormat::LV2;
+        const bool ok = own_thread ? mh.invoke(start) : start();
         if (!ok) fprintf(stderr, "Failed to init plugin\n");
         return ok;
     }
@@ -362,7 +406,24 @@ public:
                     std::transform(n.begin(), n.end(), n.begin(), ::tolower);
                     if (c.id == name || n.find(needle) != std::string::npos) v3.push_back(c);
                 }
-                if (v3.size() == 1) {
+                if (v3.empty()) {
+                    // and last a VST2 plugin
+                    std::vector<Vst2PluginInfo> v2;
+                    ensure_vst2();
+                    for (auto& c : vst2_info) {
+                        std::string n = c.name;
+                        std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                        if (c.id == name || n.find(needle) != std::string::npos) v2.push_back(c);
+                    }
+                    if (v2.size() == 1) {
+                        PluginRef ref;
+                        ref.format = PluginFormat::VST2;
+                        ref.id = v2[0].id;
+                        ref.path = v2[0].path;
+                        find_uri = ref.id;
+                        loadPlugin(ref, xapp);
+                    }
+                } else if (v3.size() == 1) {
                     PluginRef ref;
                     ref.format = PluginFormat::VST3;
                     ref.id = v3[0].id;
@@ -514,6 +575,7 @@ public:
         combobox_add_entry(dock_format_box, "LV2");
         combobox_add_entry(dock_format_box, "CLAP");
         combobox_add_entry(dock_format_box, "VST3");
+        combobox_add_entry(dock_format_box, "VST2");
         combobox_set_active_entry(dock_format_box, 0);
         dock_format_box->func.expose_callback = draw_combobox;
         dock_format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;
@@ -646,6 +708,13 @@ private:
                             dock_info_data.valid = true;
                             break;
                         }
+                } else if (dock_format == PluginFormat::VST2) {
+                    for (auto& c : vst2_info)
+                        if (c.id == id) {
+                            dock_desc = { c.synth ? "Instrument" : "Effect", "", c.vendor, c.id };
+                            dock_info_data.valid = true;
+                            break;
+                        }
                 } else {
                     for (auto& c : vst3_info)
                         if (c.id == id) {
@@ -697,7 +766,7 @@ private:
         struct Row { const char* key; std::string val; };
         std::vector<Row> rows;
         if (a->dock_info_is_desc) {
-            // the descriptor of a CLAP or VST3 plugin: class, version, vendor and id
+            // the descriptor of a CLAP, VST3 or VST2 plugin: class, version, vendor and id
             const auto& c = a->dock_desc;
             rows = {
                 { "Class",   c.klass.empty() ? "-" : c.klass },

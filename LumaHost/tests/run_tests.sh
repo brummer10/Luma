@@ -28,6 +28,7 @@ fi
 
 HOST="-ILumaHost/InterFaces -ILumaHost/Engines"
 CLAP="-ITHAP/clap -ILumaHost/ClapHost $HOST"
+VST2="-ITHAP/vst2 -ILumaHost/Vst2Host $HOST"
 VST3="-ITHAP/vst3 -ILumaHost/Vst3Host $HOST -ILumaHost/tests"
 
 mkdir -p "$OUT/clap" "$OUT/vst3/Test.vst3/Contents/x86_64-linux" || exit 2
@@ -49,11 +50,17 @@ step() {
 
 echo "building into $OUT"
 step build-clap-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/clap LumaHost/tests/ClapTestPlugin.cpp -o "$OUT/clap/test.clap"
+mkdir -p "$OUT/vst2"
+step build-vst2-test-plugin  $CXX -std=c++17 -shared -fPIC $VST2 LumaHost/tests/Vst2TestPlugin.cpp -o "$OUT/vst2/vst2test.so"
+# the scanner has to survive these two
+for kind in CRASH HANG; do
+    step build-vst2-$kind  $CXX -std=c++17 -shared -fPIC $VST2 -DBAD_$kind LumaHost/tests/Vst2BadPlugin.cpp -o "$OUT/vst2/bad_$kind.so"
+done
 step build-vst3-test-plugin  $CXX -std=c++17 -shared -fPIC -ITHAP/vst3 LumaHost/tests/Vst3TestPlugin.cpp -o "$OUT/vst3/Test.vst3/Contents/x86_64-linux/Test.so"
 
 # the build without GUI, it needs the JACK and lilv headers
 if pkg-config --exists jack lilv-0 2>/dev/null; then
-    step build-nogui  $CXX -std=c++17 -Wall -Wextra -pthread -DNOGUI $CLAP $VST3 \
+    step build-nogui  $CXX -std=c++17 -Wall -Wextra -pthread -DNOGUI $CLAP $VST3 $VST2 \
         -ILuma -ILumaHost -ILumaHost/LV2Host -ILumaHost/BackEnds \
         $(pkg-config --cflags jack lilv-0) Luma/NoGui/main.cpp -o "$OUT/luma-nogui" \
         $(pkg-config --libs jack lilv-0) -ldl
@@ -70,6 +77,7 @@ step clap-scanner     sh -c "$CXX -std=c++17 $CLAP LumaHost/tests/ClapScanTest.c
 step vst3-scanner     sh -c "$CXX -std=c++17 $VST3 LumaHost/tests/Vst3ScanTest.cpp -o '$OUT/vst3_scan' -ldl && '$OUT/vst3_scan' '$OUT/vst3'"
 step clap-host        sh -c "$CXX $FLAGS $CLAP LumaHost/tests/ClapHostProcessTest.cpp -o '$OUT/clap_host_test' -ldl && '$OUT/clap_host_test' '$OUT/clap/test.clap'"
 step vst3-host        sh -c "$CXX $FLAGS $VST3 LumaHost/tests/Vst3HostTest.cpp -o '$OUT/vst3_host_test' -ldl && '$OUT/vst3_host_test' '$OUT/vst3/Test.vst3'"
+step vst2-host        sh -c "$CXX $FLAGS $VST2 LumaHost/tests/Vst2HostTest.cpp -o '$OUT/vst2_host_test' -ldl && '$OUT/vst2_host_test' '$OUT/vst2'"
 
 echo
 echo "$pass passed, $fail failed"

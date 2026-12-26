@@ -29,7 +29,7 @@ CXXFLAGS ?= -O2 -fPIC -Wall -std=c++17
 CXXFLAGS += -fvisibility=hidden
 
 LUMA_INCL := -I. -I../Luma -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
-             -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/LV2Host \
+             -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/Vst2Host -I$(THAP_DIR)/vst2 -I../LumaHost/LV2Host \
              -I../LumaHost -I$(THAP_DIR)/clap -I$(THAP_DIR)/vst3 -I$(LIB_DIR)include/
 VST3_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/vst3
 CLAP_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/clap -I$(THAP_DIR)/clap/clap

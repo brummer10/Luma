@@ -44,6 +44,8 @@ public:
     };
 
     struct Entry {
+        std::string layout;                  // channels "in/out" the instance runs with
+        std::vector<std::string> layouts;    // the ones it accepts, empty: no choice
         std::function<void()> toggle_ui;   // show/hide the plugin GUI
         std::function<void(bool)> show_ui; // show (true) or hide the plugin GUI
         std::function<int()>  ui_state;    // -1 not supported, 0 hidden, 1 visible
@@ -169,6 +171,18 @@ public:
         std::lock_guard<std::mutex> l(mtx());
         auto it = entries().find(name);
         return it == entries().end() ? std::string() : it->second.format;
+    }
+
+    std::string layout(const std::string& name) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        return it == entries().end() ? std::string() : it->second.layout;
+    }
+
+    std::vector<std::string> layouts(const std::string& name) {
+        std::lock_guard<std::mutex> l(mtx());
+        auto it = entries().find(name);
+        return it == entries().end() ? std::vector<std::string>() : it->second.layouts;
     }
 
     std::string path(const std::string& name) {

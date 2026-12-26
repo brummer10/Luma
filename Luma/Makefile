@@ -20,7 +20,7 @@ RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 CXX      := g++
 TARGET   := $(BUILD_DIR)/luma
 INCL     := -I. -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
-            -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/LV2Host \
+            -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/Vst2Host -I../THAP/vst2 -I../LumaHost/LV2Host \
             -I../LumaHost -I../THAP/clap -I../THAP/vst3 -I$(HEADER_DIR)
 
 # Default packages (GUI build)

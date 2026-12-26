@@ -112,7 +112,8 @@ public:
         if (ref.format != PluginFormat::VST3 || ref.id.empty()) return false;
         if (!Vst3Scanner::from_hex(ref.id, class_id)) return false;
         plugin_id = ref.id;
-        const bool ok = open_module(ref) && create_plugin() && init_engine() && init_buses()
+        wanted_layout = ref.layout;
+        const bool ok = open_module(ref) && create_plugin() && init_engine() && init_layout() && init_buses()
                         && init_params() && init_ports() && activate_plugin();
         if (!ok) closeHost();
         return ok;
@@ -920,6 +921,67 @@ private:
     }
 
     // read the buses, activate the main ones and the ones that are active by default
+    // Which channel counts do the main buses take? Stereo and quad are asked for,
+    // VST3 tells only what is set. Then the wanted one is set, else the default stays.
+    // The component is not active here.
+    bool init_layout() {
+        int32_t count[2];
+        std::vector<v3_speaker_arrangement> start[2];
+        for (int dir = V3_INPUT; dir <= V3_OUTPUT; ++dir) {
+            count[dir] = v3_cpp_obj(component)->get_bus_count(component, V3_AUDIO, dir);
+            start[dir].assign((size_t)std::max<int32_t>(0, count[dir]), 0);
+            for (int32_t i = 0; i < count[dir]; ++i)
+                if (v3_cpp_obj(processor)->get_bus_arrangement(processor, dir, i, &start[dir][i]) != V3_OK)
+                    return true;        // no choice then
+        }
+        auto channels = [](v3_speaker_arrangement a) {
+            int n = 0;
+            for (; a; a &= a - 1) ++n;
+            return n;
+        };
+        auto set = [&](std::vector<v3_speaker_arrangement> in, std::vector<v3_speaker_arrangement> out) {
+            return v3_cpp_obj(processor)->set_bus_arrangements(processor, in.data(), count[V3_INPUT],
+                                                               out.data(), count[V3_OUTPUT]) == V3_OK;
+        };
+        auto main_channels = [&](int dir) {
+            v3_speaker_arrangement a = 0;
+            if (count[dir] > 0) v3_cpp_obj(processor)->get_bus_arrangement(processor, dir, 0, &a);
+            return channels(a);
+        };
+        auto name = [&]() { return std::to_string(main_channels(V3_INPUT)) + "/" + std::to_string(main_channels(V3_OUTPUT)); };
+        const v3_speaker_arrangement stereo = V3_SPEAKER_L | V3_SPEAKER_R;
+        const v3_speaker_arrangement quad = stereo | V3_SPEAKER_LS | V3_SPEAKER_RS;
+
+        const std::string initial = name();
+        std::vector<std::pair<std::string, std::pair<v3_speaker_arrangement, v3_speaker_arrangement>>> found;
+        for (v3_speaker_arrangement in : {stereo, quad})
+            for (v3_speaker_arrangement out : {stereo, quad}) {
+                auto i = start[V3_INPUT], o = start[V3_OUTPUT];
+                if (!i.empty()) i[0] = in;
+                if (!o.empty()) o[0] = out;
+                if ((i.empty() && o.empty()) || !set(i, o)) continue;
+                const std::string n = name();
+                const std::string asked = std::to_string(i.empty() ? 0 : channels(in)) + "/"
+                                        + std::to_string(o.empty() ? 0 : channels(out));
+                bool known = false;
+                for (auto& f : found) known = known || f.first == n;
+                if (n == asked && !known) found.push_back({n, {in, out}});
+            }
+        set(start[V3_INPUT], start[V3_OUTPUT]);
+
+        current_layout = initial;
+        for (auto& f : found) {
+            if (f.first != wanted_layout || wanted_layout == initial) continue;
+            auto i = start[V3_INPUT], o = start[V3_OUTPUT];
+            if (!i.empty()) i[0] = f.second.first;
+            if (!o.empty()) o[0] = f.second.second;
+            if (set(i, o)) current_layout = name();
+        }
+        if (found.size() > 1)
+            for (auto& f : found) layouts.push_back(f.first);
+        return true;
+    }
+
     bool init_buses() {
         for (int dir = V3_INPUT; dir <= V3_OUTPUT; ++dir) {
             auto& dst = dir == V3_INPUT ? audio_in : audio_out;
@@ -1511,6 +1573,8 @@ private:
         e.list_controls = [this](std::vector<HostActions::CtrlInfo>& out) { list_controls(out); };
         e.set_control = [this](uint32_t port, float v) { set_control(port, v); };
         e.get_control = [this](uint32_t port) { return get_control(port); };
+        e.layout = current_layout;
+        e.layouts = layouts;
         e.save_state = [this](const std::string& dir) { return save_state(dir); };
         e.restore_state = [this](const std::string& dir) { return restore_state(dir); };
         actions_->add(action_name, std::move(e));
@@ -1544,6 +1608,8 @@ private:
     bool processing = false;
 
     // the buses and ports
+    std::string wanted_layout, current_layout;
+    std::vector<std::string> layouts;
     std::vector<AudioBus> audio_in, audio_out;
     bool has_event_in = false, has_event_out = false;
     std::unique_ptr<IDspPort> midi_in_port, midi_out_port;

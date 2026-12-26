@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <chrono>
+#include <thread>
+#include <unistd.h>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -112,6 +115,7 @@ public:
             p.format = actions->format(name);
             p.path  = actions->path(name);
             p.name  = name;
+            p.layout = actions->layout(name);
             p.state = "plugins/" + sub;
             p.gui   = actions->ui_state(name) != 0;
             p.has_window = actions->ui_geometry(name, p.win_x, p.win_y, p.win_w, p.win_h);
@@ -223,6 +227,82 @@ public:
 
         path_ = dir.string();
         return true;
+    }
+
+    /************************************************************
+        another channel layout
+    ************************************************************/
+
+    // Load a running plugin again with another layout. State, node position
+    // and connections stay, ports are matched by their number.
+    bool change_layout(const std::string& name, const std::string& layout, std::string& err) {
+        namespace fs = std::filesystem;
+        if (!actions || !load_plugin || actions->uri(name).empty()) { err = "no such plugin"; return false; }
+        const std::string before = actions->layout(name);
+        if (layout == before) return true;
+
+        std::error_code ec;
+        const fs::path tmp = fs::temp_directory_path(ec) / ("luma-layout-" + std::to_string(getpid()));
+        fs::remove_all(tmp, ec);
+        SessionPlugin p;
+        p.uri = actions->uri(name);
+        p.format = actions->format(name);
+        p.path = actions->path(name);
+        p.name = name;
+        p.gui = actions->ui_state(name) != 0;
+        p.has_window = actions->ui_geometry(name, p.win_x, p.win_y, p.win_w, p.win_h);
+        p.layout = layout;
+        if (!actions->save_state(name, tmp.string())) { err = "can't save the state"; return false; }
+
+        Busy busy_guard(*this);
+        std::vector<SessionLink> links;
+        for (const SessionLink& l : collect_links())
+            if (client_of(l.out) == name || client_of(l.in) == name) links.push_back(l);
+        const PbView view = get_view ? get_view() : PbView();
+
+        actions->close_host(name);
+        for (int i = 0; i < 500 && !actions->uri(name).empty(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (!actions->uri(name).empty()) { err = "the plugin did not close"; return false; }
+
+        std::string n = load_plugin(p);
+        bool ok = !n.empty() && !actions->uri(n).empty();
+        if (!ok) {                              // back to what worked
+            p.layout = before;
+            n = load_plugin(p);
+            err = "can't load the plugin with " + layout;
+            if (n.empty() || actions->uri(n).empty()) return false;
+        }
+        if (!actions->restore_state(n, tmp.string())) { err = "the state was not restored"; ok = false; }
+        fs::remove_all(tmp, ec);
+
+        IPatchbayModel* m = model ? model() : nullptr;
+        if (m && m->is_open()) {
+            std::set<std::string> ports;
+            for (const auto& port : m->snapshot().ports) ports.insert(port.full);
+            // in_L <-> in_1, in_R <-> in_2
+            auto moved = [&](const std::string& full) {
+                if (client_of(full) != name) return full;
+                std::string port = full.substr(full.find(':'));
+                if (ports.count(n + port)) return n + port;
+                const std::string tail = port.size() > 2 ? port.substr(port.size() - 2) : "";
+                const char* other = tail == "_L" ? "_1" : tail == "_R" ? "_2"
+                                  : tail == "_1" ? "_L" : tail == "_2" ? "_R" : nullptr;
+                if (other) port.replace(port.size() - 2, 2, other);
+                return n + port;
+            };
+            for (const SessionLink& l : links) {
+                const std::string out = moved(l.out), in = moved(l.in);
+                if (ports.count(out) && ports.count(in)) m->connect(out, in);   // ports 3 and 4 may be gone
+            }
+        }
+        if (set_view) {
+            PbView v = view;
+            auto it = v.nodes.find(name);
+            if (it != v.nodes.end() && n != name) { v.nodes[n] = it->second; v.nodes.erase(name); }
+            set_view(v);
+        }
+        return ok;
     }
 
 private:

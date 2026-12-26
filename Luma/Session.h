@@ -35,7 +35,8 @@ struct SessionPlugin {
     bool gui = true;            // plugin GUI was visible
     bool has_window = false;    // position and size of the GUI window are known
     int  win_x = 0, win_y = 0, win_w = 0, win_h = 0;
-    std::string format = "lv2"; // "lv2" or "clap"; a session without it holds LV2 plugins
+    std::string layout{};           // channels "in/out", empty: the default of the plugin
+    std::string format = "lv2"; // "lv2", "clap", "vst3" or "vst2"; a session without it holds LV2 plugins
     std::string path = "";      // CLAP: the .clap file, the id finds the plugin when it moved
 };
 
@@ -99,6 +100,7 @@ inline Json session_to_json(const SessionData& d) {
     for (auto& p : d.plugins) {
         Json o = Json::object();
         o.set("uri", p.uri);
+        if (!p.layout.empty()) o.set("layout", p.layout);
         if (p.format != "lv2") o.set("format", p.format);   // LV2 sessions stay as they were
         if (!p.path.empty()) o.set("path", p.path);
         o.set("name", p.name);
@@ -164,6 +166,7 @@ inline bool session_from_json(const Json& root, SessionData& out, std::string& e
             SessionPlugin p;
             p.uri   = e.get_str("uri");
             p.format = e.get_str("format");
+            p.layout = e.get_str("layout");
             if (p.format.empty()) p.format = "lv2";
             p.path  = e.get_str("path");
             p.name  = e.get_str("name");
