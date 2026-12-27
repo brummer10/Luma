@@ -76,6 +76,7 @@ step param-slots      sh -c "$CXX $FLAGS -ILuma $HOST -ITHAP LumaHost/tests/Para
 step clap-scanner     sh -c "$CXX -std=c++17 $CLAP LumaHost/tests/ClapScanTest.cpp -o '$OUT/clap_scan' -ldl && '$OUT/clap_scan' '$OUT/clap'"
 step vst3-scanner     sh -c "$CXX -std=c++17 $VST3 LumaHost/tests/Vst3ScanTest.cpp -o '$OUT/vst3_scan' -ldl && '$OUT/vst3_scan' '$OUT/vst3'"
 step clap-host        sh -c "$CXX $FLAGS $CLAP LumaHost/tests/ClapHostProcessTest.cpp -o '$OUT/clap_host_test' -ldl && '$OUT/clap_host_test' '$OUT/clap/test.clap'"
+step vst3-proxy       sh -c "$CXX $FLAGS $VST3 LumaHost/tests/Vst3ProxyTest.cpp -o '$OUT/vst3_proxy_test' && '$OUT/vst3_proxy_test'"
 step vst3-host        sh -c "$CXX $FLAGS $VST3 LumaHost/tests/Vst3HostTest.cpp -o '$OUT/vst3_host_test' -ldl && '$OUT/vst3_host_test' '$OUT/vst3/Test.vst3'"
 step vst2-host        sh -c "$CXX $FLAGS $VST2 LumaHost/tests/Vst2HostTest.cpp -o '$OUT/vst2_host_test' -ldl && '$OUT/vst2_host_test' '$OUT/vst2'"
 

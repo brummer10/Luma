@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 
@@ -61,7 +63,10 @@ public:
         s.sample_rate = g.sample_rate;
         s.buffer_size = g.buffer_size;
         s.block_limit = g.block_limit;
+        shown_in  = graph->shown_inputs();
+        shown_out = graph->shown_outputs();
         for (auto& p : g.ports) {
+            if (p.node == InternalGraph::SYSTEM && hidden(p.name)) continue;
             PbPort pp;
             pp.client   = p.node;
             pp.name     = p.name;
@@ -73,6 +78,7 @@ public:
             s.ports.push_back(pp);
         }
         for (auto& l : g.links) {
+            if (hidden_full(l.out) || hidden_full(l.in)) continue;
             PbLink pl;
             pl.out  = l.out;
             pl.in   = l.in;
@@ -80,6 +86,10 @@ public:
             s.links.push_back(pl);
         }
         return s;
+    }
+
+    bool needs_refresh() override {
+        return shown_in != graph->shown_inputs() || shown_out != graph->shown_outputs();
     }
 
     bool connect(const std::string& out, const std::string& in) override {
@@ -91,6 +101,23 @@ public:
     }
 
 private:
+    // a system audio port beyond the channels in use: capture_N is an input of
+    // the driver, playback_N an output
+    bool hidden(const std::string& port) const {
+        auto beyond = [&port](const char* prefix, int shown) {
+            const std::string p = prefix;
+            return shown > 0 && port.compare(0, p.size(), p) == 0 && std::atoi(port.c_str() + p.size()) > shown;
+        };
+        return beyond("capture_", shown_in) || beyond("playback_", shown_out);
+    }
+
+    bool hidden_full(const std::string& full) const {
+        const std::string system = std::string(InternalGraph::SYSTEM) + ":";
+        return full.compare(0, system.size(), system) == 0 && hidden(full.substr(system.size()));
+    }
+
+    std::atomic<int> shown_in{0}, shown_out{0};    // as of the last snapshot()
+
     struct State {
         std::mutex m;
         std::function<void()> cb;

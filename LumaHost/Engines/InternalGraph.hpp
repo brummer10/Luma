@@ -213,6 +213,13 @@ public:
         driver
     ************************************************************/
 
+    // How many of the system audio ports a patchbay shows, 0: all of them. For a
+    // driver whose host uses only some channels. The graph itself does not change,
+    // connections to the others stay. Lock free, any thread.
+    void set_shown_channels(int in, int out) { shown_in_.store(in); shown_out_.store(out); }
+    int shown_inputs() const { return shown_in_.load(); }
+    int shown_outputs() const { return shown_out_.load(); }
+
     // The driver delivers the system audio/midi ports and the callback.
     // The system node has the ports capture_N / playback_N (audio) and
     // midi_capture_1 / midi_playback_1, like the JACK system client.
@@ -442,6 +449,7 @@ public:
     }
 
 private:
+    std::atomic<int> shown_in_{0}, shown_out_{0};
     struct Link {
         std::shared_ptr<GraphPort> out;
         std::shared_ptr<GraphPort> in;

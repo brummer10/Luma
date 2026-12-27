@@ -80,6 +80,7 @@ public:
 
     void process(uint32_t nframes, float* const* inputs, uint32_t numInputs,
                  float* const* outputs, uint32_t numOutputs) override {
+        showLayout();
         if (driver_) {
             driver_->run(nframes, inputs, numInputs, outputs, numOutputs);
             return;
@@ -187,6 +188,7 @@ public:
 
     void showGui() override {
         if (!x_ready_) return;
+        showLayout();
         app_->patchbay.show(&xapp_);
         restore_pending_.store(true);
     }
@@ -243,6 +245,15 @@ private:
         the engine
     ************************************************************/
 
+    // the patchbay shows the channels of the layout the host has picked
+    void showLayout() {
+#if defined(VST3IPLUG)
+        if (!graph_) return;
+        const ChannelLayout& l = channelLayout;             // 0/0: the default
+        graph_->set_shown_channels(l.inputs ? l.inputs : 2, l.outputs ? l.outputs : 2);
+#endif
+    }
+
     void connectDefaults() {
         // an empty rack passes the signal
         graph_->connect("system:capture_1", "system:playback_1");
@@ -258,13 +269,22 @@ private:
             graph_ = std::make_shared<InternalGraph>();
             graph_->on_latency = [this]() { notifyLatencyChanged(); };    // the host reads it again
         }
-        if (!graph_->start(std::move(drv), "luma", 2, 2)) {
+        // The graph of the VST3 has all four channels, whatever layout the host has
+        // picked: PluginDriver feeds the missing inputs with silence and drops the
+        // extra outputs. So a change of layout keeps the rack and its connections.
+#if defined(VST3IPLUG)
+        const int channels = 4;
+#else
+        const int channels = 2;
+#endif
+        if (!graph_->start(std::move(drv), "luma", channels, channels)) {
             fprintf(stderr, "Luma: can't start the engine\n");
             if (first) graph_.reset();
             return false;
         }
         driver_ = d;
         sr_ = sr;
+        showLayout();
         if (first) app_->attach(x_ready_ ? &xapp_ : nullptr, graph_);
         connectDefaults();
         return true;
@@ -391,6 +411,9 @@ static PluginDescriptor buildDescriptor() {
     d.version = "0.1.0";
     d.numInputChannels  = 2;
     d.numOutputChannels = 2;
+#if defined(VST3IPLUG)
+    d.channelLayouts = { {2, 4}, {4, 2}, {4, 4} };
+#endif
     d.wantsMidiInput  = true;
     d.wantsMidiOutput = true;
 

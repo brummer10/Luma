@@ -71,6 +71,8 @@ public:
     virtual bool is_open() const = 0;
 
     virtual PbSnapshot snapshot() = 0;
+    // true when snapshot() changed without a call of the on_change callback
+    virtual bool needs_refresh() { return false; }
     virtual bool connect(const std::string& out, const std::string& in) = 0;
     virtual bool disconnect(const std::string& out, const std::string& in) = 0;
 };

@@ -37,6 +37,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Vst3ConnectionProxy.hpp"
 #include "IDspEngine.hpp"
 #include "IPluginInstance.hpp"
 #include "HostActions.hpp"
@@ -145,6 +146,7 @@ public:
         }
         if (!component) return;
         std::lock_guard<std::recursive_mutex> l(main_mtx);
+        proxy.deliver();                      // messages of the component
         if (latency_changed.exchange(false)) update_latency();
         if (values_changed.exchange(false)) refresh_values();
         push_params_to_controller();
@@ -173,10 +175,11 @@ public:
             active = false;
         }
         if (comp_point && ctrl_point) {
-            v3_cpp_obj(comp_point)->disconnect(comp_point, ctrl_point);
+            v3_cpp_obj(comp_point)->disconnect(comp_point, proxy.iface());
             v3_cpp_obj(ctrl_point)->disconnect(ctrl_point, comp_point);
         }
         if (controller) v3_cpp_obj(controller)->set_component_handler(controller, nullptr);
+        proxy.close();                        // messages still waiting, before their owner goes
         if (comp_point) { v3_cpp_obj_unref(comp_point); comp_point = nullptr; }
         if (ctrl_point) { v3_cpp_obj_unref(ctrl_point); ctrl_point = nullptr; }
         if (midi_map)   { v3_cpp_obj_unref(midi_map);   midi_map = nullptr; }
@@ -882,7 +885,9 @@ private:
             v3_cpp_obj_query_interface(component, v3_connection_point_iid, &comp_point);
             v3_cpp_obj_query_interface(controller, v3_connection_point_iid, &ctrl_point);
             if (comp_point && ctrl_point) {
-                v3_cpp_obj(comp_point)->connect(comp_point, ctrl_point);
+                // what the component sends reaches the controller in the UI thread
+                proxy.open(ctrl_point);
+                v3_cpp_obj(comp_point)->connect(comp_point, proxy.iface());
                 v3_cpp_obj(ctrl_point)->connect(ctrl_point, comp_point);
             }
             v3_cpp_obj(controller)->set_component_handler(controller,
@@ -1598,6 +1603,7 @@ private:
     v3_edit_controller** controller = nullptr;
     v3_connection_point** comp_point = nullptr;
     v3_connection_point** ctrl_point = nullptr;
+    Vst3ConnectionProxy proxy;
     v3_midi_mapping** midi_map = nullptr;
     bool controller_separate = false;
     v3_tuid class_id{};

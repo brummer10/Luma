@@ -354,8 +354,10 @@ private:
         notifier = std::thread([this]() {
             std::unique_lock<std::mutex> l(nmtx);
             while (!nstop) {
-                ncv.wait(l, [this]() { return npending || nstop; });
+                // a model may also change without telling (needs_refresh)
+                ncv.wait_for(l, std::chrono::milliseconds(200), [this]() { return npending || nstop; });
                 if (nstop) break;
+                if (!npending && !(pb && pb->needs_refresh())) continue;
                 npending = false;
                 l.unlock();
                 if (win) {
@@ -744,7 +746,7 @@ private:
         cairo_set_source_rgb(cr, 0.117, 0.121, 0.133);
         cairo_paint(cr);
 
-        if (dirty.exchange(false)) refresh();
+        if (dirty.exchange(false) || (pb && pb->needs_refresh())) refresh();
         widget_set_font_from_ttf(w, LDVAR_FONT(RobotoCondensedRegular_ttf),
                                     LDLEN_FONT(RobotoCondensedRegular_ttf));
 
