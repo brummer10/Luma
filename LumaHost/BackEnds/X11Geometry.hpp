@@ -78,6 +78,17 @@ inline bool apply(Display* dpy, Window win, const UiGeometry& in, UiGeometry* ou
     return !fixed;
 }
 
+// Before a hidden window is mapped again: without a position the window manager
+// places it anew (a transient one in the middle of its owner). The size stays
+// the one the window has now, it may have changed while it was hidden.
+inline void restore_position(Display* dpy, Window win, const UiGeometry& last) {
+    Window root;
+    int x, y;
+    unsigned int w, h, bw, depth;
+    if (!dpy || !win || !XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &bw, &depth)) return;
+    apply(dpy, win, UiGeometry{last.x, last.y, (int)w, (int)h});
+}
+
 // The top level window of the application a window is in: the highest ancestor
 // the window manager manages (it has WM_STATE), not its frame and not the root.
 inline Window client_toplevel(Display* dpy, Window w) {

@@ -78,6 +78,12 @@ struct Port {
 
     std::string group_uri;
     std::string group_name;
+
+    // a patch:writable parameter with a number as value: listed like a control
+    bool is_param() const {
+        return is_patch && is_input && fmax > fmin &&
+               (dt == tp_scale || dt == tp_int || dt == tp_toggle);
+    }
     uint32_t group_index = UINT32_MAX;
 
     std::string role;
@@ -310,6 +316,8 @@ public:
             if (min) p.fmin = lilv_node_as_float(min);
             if (max) p.fmax = lilv_node_as_float(max);
             if (def) p.defvalue = lilv_node_as_float(def);
+            if (p.dt == tp_toggle && !(p.fmax > p.fmin)) p.fmax = 1.0f;     // a bool has no range
+            p.control = p.defvalue;
 
             p.atom_state = new AtomState;
 

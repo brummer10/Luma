@@ -390,6 +390,10 @@ int main(int argc, char** argv)
                 XFlush(anchor->app->dpy);
                 XUnlockDisplay(anchor->app->dpy);
             };
+        } else {
+            // here the first window is the one of a plugin and libxputty ends the
+            // application with it, so no reload of a plugin from its window
+            luma.actions.request_layout = nullptr;
         }
         if (!cmd.session.empty()) luma.session_load_from(cmd.session, nullptr);
         bool ready = true;

@@ -58,7 +58,7 @@ and VST3 plugins needs no Lilv, no JACK and no toolkit.
 LumaHost/
   MultiHost.hpp
   InterFaces/   IPluginInstance   IDspEngine     HostActions
-                IHostWindow       UiGeometry
+                IHostWindow       UiGeometry       ParamModel
                 IHostUiBridge     IUiBackend       (the GUI of LV2, see below)
   Engines/      JackEngine   InternalEngine   InternalGraph   PluginDriver   DummyEngine
   LV2Host/      LV2Host   LV2PluginRegistry   LV2HostContext / Ports / State / Types /
@@ -67,6 +67,7 @@ LumaHost/
   Vst3Host/     Vst3Host   Vst3Scanner
   BackEnds/     the GUI of LV2: X11, GTK2, libxputty, Internal, Stub, Silent, NoGui
                 XputtyHostWindow   (the window for CLAP and VST3, libxputty)
+                XputtyParamWindow  (parameter list for plugins without GUI, libxputty)
                 X11Geometry        (position and transient hints of a window)
   tests/        the tests and the test plugins, run_tests.sh
 ```
@@ -179,6 +180,29 @@ For a GUI give the instance a window before `initUi()`:
 host->set_window_factory([app]() { return std::make_unique<XputtyHostWindow>(app); });
 ```
 
+A CLAP, VST3 or VST2 plugin without (usable) GUI gets a list of its parameters when
+there is a factory for it too:
+
+```cpp
+host->set_param_window_factory([app](ParamModel m) -> std::unique_ptr<IHostWindow> {
+    return std::make_unique<XputtyParamWindow>(app, std::move(m));
+});
+```
+
+(both factories are set on the class of the format, not on `IPluginInstance`)
+
+With both factories set, the window of a plugin GUI has a header with a button that
+opens the list of parameters (`IHostWindow::attach_param_window`).
+
+A VST3 plugin with more than one channel layout gets an I/O button there
+(`IHostWindow::set_layouts`) when the application sets `HostActions::request_layout`.
+The application reloads the plugin with `PluginRef::layout`, after the call returned.
+
+MIDI learn (all formats) is done by `MidiLearn`: every plugin with parameters gets
+a MIDI input, mapped controllers don't reach the plugin, and the assignments are saved
+as `midimap` beside its state. `runUi()` applies them, they are not sample accurate.
+For LV2 the button is in the header of the Xputty and the internal UI backend, not in GTK2.
+
 `HostActions::global()` is where the instance registers. Put your own `HostActions`
 into `setHostActions()` for a registry of your own.
 
@@ -189,7 +213,7 @@ What to compile and link:
 | `ClapHost`, `Vst3Host`, the scanners, `MultiHost`, `DummyEngine`, `InternalEngine` | the headers of CLAP and VST3 (`THAP/clap`, `THAP/vst3`), `-ldl -pthread` |
 | `JackEngine` | JACK |
 | `LV2Host` | Lilv, the LV2 headers |
-| `XputtyHostWindow`, the Xputty backends | libxputty, X11 |
+| `XputtyHostWindow`, `XputtyParamWindow`, the Xputty backends | libxputty, X11 |
 | the GTK2 backends | GTK2 |
 
 Include path: `LumaHost`, `LumaHost/InterFaces`, `LumaHost/Engines`, the folder of the

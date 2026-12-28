@@ -408,7 +408,7 @@ static PluginDescriptor buildDescriptor() {
     d.clapFeature = kClapFeatures;      // must be static
 #endif
 
-    d.version = "0.1.0";
+    d.version = "0.3.0";
     d.numInputChannels  = 2;
     d.numOutputChannels = 2;
 #if defined(VST3IPLUG)

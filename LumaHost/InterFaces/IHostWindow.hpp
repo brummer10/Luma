@@ -10,7 +10,9 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "UiGeometry.hpp"
 
@@ -56,6 +58,20 @@ public:
     // handle the events of the window, called by the host in the UI thread.
     // Not needed when the toolkit has its own event loop.
     virtual void pump() {}
+
+    // A list of the parameters (made with a ParamWindowFactory) that belongs to
+    // this window. A window that takes it offers a button to open it, and pumps,
+    // hides and destroys it with itself. Call after create(). Others drop it.
+    virtual void attach_param_window(std::unique_ptr<IHostWindow>) {}
+
+    // The height a parameter window likes to start with, 0: no wish
+    virtual int preferred_height() const { return 0; }
+
+    // The channel layouts ("in/out") the plugin accepts and the one it runs with.
+    // on_select gets the one the user picks. Changing the layout destroys this
+    // window, so who handles it must not do that before on_select has returned.
+    virtual void set_layouts(const std::vector<std::string>&, const std::string&,
+                             std::function<void(const std::string&)>) {}
 
     virtual void destroy() = 0;
 };

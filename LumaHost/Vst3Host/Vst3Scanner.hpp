@@ -11,6 +11,7 @@
 
 #include "travesty/factory.h"
 
+#include "ModuleLoaded.hpp"
 #include <dlfcn.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -85,6 +86,7 @@ public:
     static void read_bundle(const std::string& bundle, std::vector<Vst3PluginInfo>& out) {
         const std::string file = module_file(bundle);
         if (file.empty()) return;
+        const bool loaded = module_loaded(file);
         void* lib = dlopen(file.c_str(), RTLD_LAZY | RTLD_LOCAL);
         if (!lib) return;
         typedef bool (*EntryFn)(void*);
@@ -128,7 +130,7 @@ public:
             if (fac2) v3_cpp_obj_unref(fac2);
             v3_cpp_obj_unref(fac);
         }
-        if (exitfn) exitfn();
+        if (exitfn && !loaded) exitfn();
         dlclose(lib);
     }
 

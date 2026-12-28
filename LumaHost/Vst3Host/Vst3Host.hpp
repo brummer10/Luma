@@ -44,6 +44,7 @@
 #include "DummyEngine.hpp"
 #include "Vst3Scanner.hpp"
 #include "IHostWindow.hpp"
+#include "ParamModel.hpp"
 
 /****************************************************************
     Vst3Host.hpp - host one VST3 plugin, the VST3 counterpart of ClapHost.
@@ -101,6 +102,9 @@ public:
         window_factory = std::move(f);
     }
 
+    // the editor for a plugin without (usable) GUI, set before initUi()
+    void set_param_window_factory(ParamWindowFactory f) { param_window_factory = std::move(f); }
+
     void setStartHidden(bool hidden) override { start_hidden = hidden; }
     void setStartGeometry(int x, int y, int w, int h) override {
         start_geo.x = x; start_geo.y = y; start_geo.w = w; start_geo.h = h;
@@ -117,11 +121,13 @@ public:
         const bool ok = open_module(ref) && create_plugin() && init_engine() && init_layout() && init_buses()
                         && init_params() && init_ports() && activate_plugin();
         if (!ok) closeHost();
+        else init_midi_learn();
         return ok;
     }
 
     bool initUi() override {
         init_gui();                 // a plugin without a (usable) GUI runs without it
+        init_param_window();        // or with our editor
         register_host_actions();
         return engine->activate();
     }
@@ -147,6 +153,7 @@ public:
         if (!component) return;
         std::lock_guard<std::recursive_mutex> l(main_mtx);
         proxy.deliver();                      // messages of the component
+        midi_learn.poll([this](uint32_t port, float v) { set_control(port, v); });
         if (latency_changed.exchange(false)) update_latency();
         if (values_changed.exchange(false)) refresh_values();
         push_params_to_controller();
@@ -198,6 +205,8 @@ public:
         audio_in.clear();
         audio_out.clear();
         midi_in_port.reset();
+        ctrl_port.reset();
+        ctrl_in = nullptr;
         midi_out_port.reset();
         if (factory) { v3_cpp_obj_unref(factory); factory = nullptr; }
         if (module_exit) { module_exit(); module_exit = nullptr; }
@@ -216,6 +225,7 @@ public:
         std::error_code ec;
         fs::create_directories(dir, ec);
         if (ec || !component) return false;
+        midi_learn.save(dir);
         MemStream comp_s, ctrl_s;
         const bool have_comp = v3_cpp_obj(component)->get_state(component, comp_s.box()) == V3_OK;
         const bool have_ctrl = controller && controller_separate &&
@@ -235,6 +245,7 @@ public:
 
     bool restore_state(const std::string& dir) {
         std::lock_guard<std::recursive_mutex> l(main_mtx);
+        midi_learn.load(dir);
         namespace fs = std::filesystem;
         const fs::path file = fs::path(dir) / "state.vst3";
         if (!component || !fs::exists(file)) return true;
@@ -807,6 +818,7 @@ private:
     bool open_file(const std::string& bundle) {
         const std::string file = Vst3Scanner::module_file(bundle);
         if (file.empty()) return false;
+        const bool loaded = module_loaded(file);
         void* l = dlopen(file.c_str(), RTLD_LAZY | RTLD_LOCAL);
         if (!l) return false;
         typedef bool (*EntryFn)(void*);
@@ -830,12 +842,12 @@ private:
         }
         if (!found) {
             if (fac) v3_cpp_obj_unref(fac);
-            if (exitf) exitf();
+            if (exitf && !loaded) exitf();
             dlclose(l);
             return false;
         }
         lib = l;
-        module_exit = exitf;
+        module_exit = loaded ? nullptr : exitf;
         factory = fac;
         plugin_path = bundle;
         return true;
@@ -1132,12 +1144,71 @@ private:
             return;
         }
         v3_cpp_obj(view)->on_size(view, &r);
+        attach_params();
+        attach_layouts();
+        has_gui.store(true);
+        if (!start_hidden) show_gui();
+    }
+
+    // MIDI learn works without a MIDI input of the plugin too
+    void init_midi_learn() {
+        std::vector<HostActions::CtrlInfo> list;
+        list_controls(list);
+        midi_learn.set_params(list);
+        if (list.empty() || !(!midi_in)) return;
+        ctrl_port = engine->create_midi_port("midi_in", true);
+        ctrl_in = dynamic_cast<IMidiPort*>(ctrl_port.get());
+    }
+
+    ParamModel param_model() {
+        ParamModel m;
+        m.midi = &midi_learn;
+        list_controls(m.params);
+        m.get = [this](uint32_t port) { return get_control(port); };
+        m.set = [this](uint32_t port, float v) { set_control(port, v); };
+        m.text = [this](uint32_t port, float v) { return param_text(port, v); };
+        return m;
+    }
+
+    // the window of the plugin GUI gets the list of the parameters beside it
+    void attach_params() {
+        if (!param_window_factory || !window) return;
+        ParamModel m = param_model();
+        if (!m.params.empty()) window->attach_param_window(param_window_factory(std::move(m)));
+    }
+
+    // the choice of the channel layout in the header of the window
+    void attach_layouts() {
+        if (!window || layouts.size() < 2 || !actions_->request_layout) return;
+        window->set_layouts(layouts, current_layout, [this](const std::string& l) {
+            if (actions_->request_layout) actions_->request_layout(action_name, l);
+        });
+    }
+
+    // no GUI of the plugin: the editor of the application, when it has one
+    void init_param_window() {
+        if (!param_window_factory || has_gui.load()) return;
+        ParamModel m = param_model();
+        if (m.params.empty()) return;
+        const int w = 560;
+        window = param_window_factory(std::move(m));
+        if (!window) return;
+        const int h = window->preferred_height() > 0 ? window->preferred_height() : 600;
+        if (!window->create(w, h, plugin_name)) { window.reset(); return; }
+        window->set_hidden_callback([this]() { if (shown.load()) user_hidden.store(true); });
+        if (has_start_geo) {
+            UiGeometry gg;
+            gg.x = start_geo.x; gg.y = start_geo.y; gg.w = start_geo.w; gg.h = start_geo.h;
+            window->set_start_geometry(gg);
+        }
+        attach_layouts();
+        generic = true;
         has_gui.store(true);
         if (!start_hidden) show_gui();
     }
 
     void show_gui() {
-        if (!view || !window) return;
+        if (!window || (!view && !generic)) return;
         window->set_transient_for(actions_->owner());
         window->show();
         shown.store(true);
@@ -1145,7 +1216,7 @@ private:
     }
 
     void hide_gui() {
-        if (!view || !window) return;
+        if (!window || (!view && !generic)) return;
         shown.store(false);                 // before the window reports that it was hidden
         window->hide();
     }
@@ -1160,6 +1231,7 @@ private:
             view = nullptr;
         }
         if (window) { window->destroy(); window.reset(); }
+        generic = false;
         clear_run_loop();
     }
 
@@ -1179,7 +1251,7 @@ private:
 
     // what other threads asked for, in the thread of runUi()
     void service_gui() {
-        if (!view || !window) return;
+        if (!window || (!view && !generic)) return;
         window->pump();
         if (user_hidden.exchange(false) && shown.load()) {
             // the user closed the window: with exit on close the instance ends
@@ -1267,7 +1339,8 @@ private:
     // made once, like in ClapHost.
     struct Param {
         v3_param_id id = 0;
-        std::string name, group;
+        std::string name, group, units;
+        bool list = false;
         double def = 0;
         bool stepped = false;
         int32_t steps = 0;
@@ -1286,6 +1359,8 @@ private:
                 Param p;
                 p.id = info.param_id;
                 p.name = utf8(info.title, 128);
+                p.units = utf8(info.units, 128);
+                p.list = (info.flags & V3_PARAM_IS_LIST) != 0;
                 p.def = info.default_normalised_value;
                 p.steps = info.step_count;
                 p.stepped = info.step_count > 0;
@@ -1366,9 +1441,28 @@ private:
                 c.max = 1.0f;
                 c.def = (float)p.def;
                 c.stepped = p.stepped;
+                c.steps = p.steps > 0 ? (uint32_t)p.steps : 0;
+                c.list = p.list;
                 out.push_back(std::move(c));
             }
         }
+    }
+
+    // the value as the controller shows it, main thread
+    std::string param_text(uint32_t port, float v) {
+        std::string units;
+        {
+            std::lock_guard<std::mutex> l(params_mtx);
+            auto it = param_index.find(port);
+            if (it == param_index.end()) return std::string();
+            units = param_list[it->second].units;
+        }
+        v3_str_128 s{};
+        if (!controller || v3_cpp_obj(controller)->get_parameter_string_for_value(controller, port, v, s) != V3_OK)
+            return std::string();
+        std::string r = utf8(s, 128);
+        if (!r.empty() && !units.empty()) r += " " + units;
+        return r;
     }
 
     void set_control(uint32_t port, float v) {
@@ -1407,12 +1501,14 @@ private:
     // the MIDI of the engine as VST3 events; controllers go to parameters through the MIDI mapping
     void read_midi_input(uint32_t nframes) {
         in_events.count = 0;
+        midi_learn.read(ctrl_in, nframes);
         if (!midi_in) return;
         IMidiBuffer* mb = midi_in->midi_buffer(nframes);
         const uint32_t n = mb->event_count();
         for (uint32_t i = 0; i < n; ++i) {
             DspMidiEvent m;
             if (!mb->get_event(i, m) || m.size == 0 || m.size > 3) continue;
+            if (midi_learn.midi(m.data, m.size)) continue;   // ours, not the plugin's
             const uint8_t st = m.data[0] & 0xF0;
             const int16_t ch = (int16_t)(m.data[0] & 0x0F);
             const uint8_t d1 = m.size > 1 ? m.data[1] : 0, d2 = m.size > 2 ? m.data[2] : 0;
@@ -1669,6 +1765,11 @@ private:
     bool has_start_geo = false;
     struct { int x = 0, y = 0, w = 0, h = 0; } start_geo;
     std::atomic<bool> has_gui{false};
+    ParamWindowFactory param_window_factory;
+    MidiLearn midi_learn;
+    std::unique_ptr<IDspPort> ctrl_port;     // MIDI learn of a plugin without MIDI input
+    IMidiPort* ctrl_in = nullptr;
+    bool generic = false;                   // window is our editor
     std::atomic<bool> shown{false};
     std::atomic<int> want_visible{0};       // 1 show, 2 hide
     std::atomic<bool> user_hidden{false};

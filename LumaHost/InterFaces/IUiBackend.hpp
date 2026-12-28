@@ -13,6 +13,7 @@
 #include <functional>
 
 #include "UiGeometry.hpp"
+#include "IHostWindow.hpp"
 
 /****************************************************************
         IUiBackend.hpp - define a UI backend for Luma LV2 host
@@ -35,6 +36,11 @@ public:
     virtual void finalize_window(const char* title) = 0;
     virtual void poll_events() = 0;
     virtual void set_close_callback(std::function<void()> cb) = 0;
+
+    // A list of the parameters beside the window, for backends with a header of
+    // their own. Set before create_ui(); pump_params() in the thread of the host.
+    virtual void set_param_window(std::unique_ptr<IHostWindow>) {}
+    virtual void pump_params() {}
     virtual void set_preset_name(const std::string pname) = 0;
 
     virtual void patch_set(const std::string property, float v) = 0;

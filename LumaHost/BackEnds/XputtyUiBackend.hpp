@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ParamButton.hpp"
+#include "XThreadQueue.hpp"
 #include "IUiBackend.hpp"
 #include "X11Geometry.hpp"
 #include "IHostUiBridge.hpp"
@@ -37,6 +39,8 @@ public:
     void resize(int w, int h) override;
     void finalize_window(const char* title) override;
     void set_close_callback(std::function<void()> cb) override;
+    void set_param_window(std::unique_ptr<IHostWindow> w) override { params_.set(std::move(w)); }
+    void pump_params() override { params_.pump(); }
     void poll_events() override;
     void set_preset_name(const std::string pname) override;
     void* native_window() override {return (void*)container_->widget; }
@@ -54,8 +58,14 @@ public:
     bool set_window_visible(bool v) override {
         if (!window_ || !app) return false;
         XLockDisplay(app->dpy);
-        if (v) widget_show_all(window_);
-        else   widget_hide(window_);
+        if (v) {
+            if (!visible_ && have_geo_) x11geo::restore_position(app->dpy, window_->widget, geo_);
+            widget_show_all(window_);
+        } else {
+            UiGeometry l;                           // where to show it again
+            if (visible_ && x11geo::query(app->dpy, window_->widget, l)) { geo_ = l; have_geo_ = true; }
+            widget_hide(window_);
+        }
         XFlush(app->dpy);
         XUnlockDisplay(app->dpy);
         visible_ = v;
@@ -89,6 +99,8 @@ private:
     static void set_xdnd_proxy(Display* dpy, Window plugin_window);
     void refreshPresets();
     std::function<void()> close_cb_;
+    ParamButton params_;
+    XThreadQueue queue_;                    // changes from the thread of the host
     Atom wm_delete_ = None;
     Atom wm_protocols = None;
     Xputty* app = nullptr;

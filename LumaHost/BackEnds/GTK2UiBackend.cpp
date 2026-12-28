@@ -218,7 +218,13 @@ void Gtk2UiBackend::poll_events() {
     if (!window_) return;
     apply_owner();
     int want = want_visible_.exchange(-1);
-    if (want == 1) gtk_widget_show_all(window_);
+    if (want == 1) {
+        if (!gtk_widget_get_visible(window_)) {     // back to where it was
+            std::lock_guard<std::mutex> g(geo_mtx_);
+            if (have_geo_) gtk_window_move(GTK_WINDOW(window_), geo_.x, geo_.y);
+        }
+        gtk_widget_show_all(window_);
+    }
     else if (want == 0) gtk_widget_hide(window_);
     while (gtk_events_pending()) {
         gtk_main_iteration_do(FALSE);

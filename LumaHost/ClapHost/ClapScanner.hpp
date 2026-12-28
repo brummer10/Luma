@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "ModuleLoaded.hpp"
 #include <clap/clap.h>
 
 #include <dlfcn.h>
@@ -90,6 +91,7 @@ public:
 
     // the plugins of one file; a file that is no CLAP plugin gives nothing
     static void read_file(const std::string& path, std::vector<ClapPluginInfo>& out) {
+        const bool loaded = module_loaded(path);
         void* lib = dlopen(path.c_str(), RTLD_LAZY | RTLD_LOCAL);
         if (!lib) return;
         auto* entry = (const clap_plugin_entry_t*)dlsym(lib, "clap_entry");
@@ -115,7 +117,7 @@ public:
                 out.push_back(p);
             }
         }
-        entry->deinit();
+        if (!loaded) entry->deinit();
         dlclose(lib);
     }
 

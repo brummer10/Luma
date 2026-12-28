@@ -85,6 +85,7 @@ bool XputtyUiBackend::create_ui(int w, int h) {
         // the window X (or the WM) only hides the GUI, the plugin keeps running.
         // Closing the plugin is a separate action (HostActions::close_host).
         self->visible_ = false;
+        self->params_.hide();
         if (self->exit_on_close) if (self->close_cb_) self->close_cb_();
     };
     window_->func.map_notify_callback = [] (void *w_, void* ) {
@@ -135,7 +136,8 @@ bool XputtyUiBackend::create_ui(int w, int h) {
         }
     };
 
-    presets_ = add_combobox(header_, "", 20,2,200,28);
+    // narrower when the button of the parameters is beside it
+    presets_ = add_combobox(header_, "", 20,2, params_ ? 150 : 200,28);
     set_widget_color(presets_->childlist->childs[1]->childlist->childs[0], 
         (Color_state)0, (Color_mod)2, 0.145f, 0.153f, 0.169f, 1.0f);
     presets_->scale.gravity = EASTNORTH;
@@ -157,11 +159,14 @@ bool XputtyUiBackend::create_ui(int w, int h) {
         self->bridge->applyPreset(p.uri, p.label);
     };
 
+    params_.create(window_, header_, bridge->getPluginName() + " - Parameters", 175, 4, 48, 30);
+
     container_ = create_widget(app, window_, 0, 35, w, h-35);
     container_->parent_struct = this;
     container_->scale.gravity = NORTHWEST;
 
     widget_set_dnd_aware(window_);
+    queue_.open(app);
 
     XFlush(app->dpy);
 
@@ -171,29 +176,30 @@ bool XputtyUiBackend::create_ui(int w, int h) {
 static void dummy_callback(void*, void* ) {}
 
 void XputtyUiBackend::set_preset_name(const std::string pname) {
-    presetName = pname;
-    XLockDisplay(app->dpy);
-    std::string name = bridge->getPluginName() + " - " + presetName;
-    os_set_title(window_, name.c_str());
-    if (presets_) {
-        xevfunc store = presets_->func.value_changed_callback;
-        presets_->func.value_changed_callback = dummy_callback;
-        int i = 0;
-        int set = 0;
-        for (auto& p : preset_list_) {
-            i++;
-            if (presetName.compare(p.label) == 0) {
-                set = i;
+    queue_.post([this, pname]() {
+        presetName = pname;
+        std::string name = bridge->getPluginName() + " - " + presetName;
+        os_set_title(window_, name.c_str());
+        if (presets_) {
+            xevfunc store = presets_->func.value_changed_callback;
+            presets_->func.value_changed_callback = dummy_callback;
+            int i = 0;
+            int set = 0;
+            for (auto& p : preset_list_) {
+                i++;
+                if (presetName.compare(p.label) == 0) {
+                    set = i;
+                }
             }
+            combobox_set_active_entry(presets_, set);
+            presets_->func.value_changed_callback = store;
         }
-        combobox_set_active_entry(presets_, set);
-        presets_->func.value_changed_callback = store;
-    }
-    XFlush(app->dpy);
-    XUnlockDisplay(app->dpy);
+    });
 }
 
 void XputtyUiBackend::close_window() {
+    queue_.close();
+    params_.destroy();
     if(window_ && app) {
         destroy_widget(window_, app);
         window_ = nullptr;

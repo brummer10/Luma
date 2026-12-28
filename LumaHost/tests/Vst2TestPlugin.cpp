@@ -10,7 +10,7 @@ struct Plugin {
     AEffect fx;
     audioMasterCallback master;
     float gain = 0.5f;
-    vst2::ERect rect{0, 0, 200, 320};
+    vst2::EditorRect rect{0, 0, 200, 320};
 };
 Plugin* self(AEffect* e) { return static_cast<Plugin*>(e->object); }
 
@@ -27,7 +27,7 @@ intptr_t dispatch(AEffect* e, int op, int, intptr_t value, void* ptr, float) {
         case vst2::effSetChunkOp:
             if (value == sizeof(float)) std::memcpy(&p->gain, ptr, sizeof(float));
             return 1;
-        case effEditGetRect: *static_cast<vst2::ERect**>(ptr) = &p->rect; return 1;
+        case effEditGetRect: *static_cast<vst2::EditorRect**>(ptr) = &p->rect; return 1;
         case effEditOpen: return 1;
         case effClose: delete p; return 1;
         default: return 0;

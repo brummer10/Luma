@@ -12,10 +12,6 @@
     LumaApp.h - what the standalone Luma and the plugin share:
         the hosts, the patchbay with its dock, the sessions.
 
-        Everything that was global in main.cpp is a member here,
-        so a process can run several of them (a plugin can be
-        instantiated several times in one host).
-
         The driver is not part of it: the standalone starts a JACK
         client for the internal graph, the plugin is driven by the
         host. The owner makes the graph and gives it to attach().
@@ -38,6 +34,8 @@
 #include "StubGuiBackend.cpp"
 #include "InternalUiBackend.cpp"
 #include "XputtyHostWindow.hpp"
+#include "XputtyParamWindow.hpp"
+#include "XDefer.h"
 #if defined(HAVE_GTK2)
 #include "GTK2UiBackend.cpp"
 #endif
@@ -158,6 +156,14 @@ public:
             std::string err;
             if (!session.change_layout(name, layout, err)) fprintf(stderr, "luma: %s\n", err.c_str());
         };
+#ifndef NOGUI
+        // from the header of a plugin window, which the reload destroys
+        actions.request_layout = [this](const std::string& name, const std::string& layout) {
+            x_defer(app, [this, name, layout]() {
+                if (patchbay.on_layout) patchbay.on_layout(name, layout);
+            });
+        };
+#endif
         patchbay.on_session_action = [this](int action, Widget_t* parent) {
             if (action == 0) session_open_dialog(parent);
             else if (action == 1) session_save(parent);
@@ -279,6 +285,15 @@ public:
         return r;
     }
 
+#ifndef NOGUI
+    // the editor for plugins without GUI
+    static ParamWindowFactory param_window(Xputty* xapp) {
+        return [xapp](ParamModel m) -> std::unique_ptr<IHostWindow> {
+            return std::make_unique<XputtyParamWindow>(xapp, std::move(m));
+        };
+    }
+#endif
+
     bool loadListed(PluginFormat f, const std::string& id, Xputty *xapp) {
         return loadPlugin(plugin_ref(f, id), xapp);
     }
@@ -308,7 +323,10 @@ public:
                 cur_host = v3;
                 // the GUI of the plugin goes into a window of this application
                 #ifndef NOGUI
-                if (gui) v3->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                if (gui) {
+                    v3->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                    v3->set_param_window_factory(param_window(xapp));
+                }
                 #endif
                 break;
             }
@@ -317,7 +335,10 @@ public:
                 cur_host = v2;
                 v2->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
                 #ifndef NOGUI
-                if (gui) v2->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                if (gui) {
+                    v2->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                    v2->set_param_window_factory(param_window(xapp));
+                }
                 #endif
                 break;
             }
@@ -327,7 +348,10 @@ public:
                 clap->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
                 // the GUI of the plugin goes into a window of this application
                 #ifndef NOGUI
-                if (gui) clap->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                if (gui) {
+                    clap->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                    clap->set_param_window_factory(param_window(xapp));
+                }
                 #endif
                 break;
             }
@@ -352,6 +376,7 @@ public:
             if (gui) {
             lv2->replaceNoGuiBackend(std::make_shared<InternalUiBackend>());
             lv2->register_ui_backend(std::make_shared<XputtyUiBackend>());
+            lv2->set_param_window_factory(param_window(xapp));
             //lv2->register_ui_backend(std::make_shared<StubGuiBackend>());
             #if defined(HAVE_GTK2)
             lv2->register_ui_backend(std::make_shared<Gtk2UiBackend>());

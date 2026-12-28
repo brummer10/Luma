@@ -66,8 +66,10 @@ public:
             UiGeometry l;
             if (x11geo::query(display_, window_, l)) { geo_ = l; have_geo_ = true; }
         }
-        if (v) XMapWindow(display_, window_);
-        else   XUnmapWindow(display_, window_);
+        if (v) {
+            if (!visible_ && have_geo_) x11geo::restore_position(display_, window_, geo_);
+            XMapWindow(display_, window_);
+        } else XUnmapWindow(display_, window_);
         XFlush(display_);
         XUnlockDisplay(display_);
         visible_ = v;

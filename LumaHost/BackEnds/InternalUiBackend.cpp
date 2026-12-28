@@ -16,6 +16,8 @@
 
 ****************************************************************/
 
+static void dummyCallback(void*, void* ) {}
+
 InternalUiBackend::InternalUiBackend() {}
 
 InternalUiBackend::~InternalUiBackend() {
@@ -341,7 +343,6 @@ void InternalUiBackend::utf8crop_middle(char* dst, const char* src, size_t maxLe
     strcat(dst, tmp);
 }
 
-static void dummyCallback(void*, void* ) {}
 
 void InternalUiBackend::setCtrlValues() {
     for (auto w : contr) {
@@ -362,19 +363,21 @@ void InternalUiBackend::setCtrlValues() {
     }
 }
 
+// a value changed by the list of parameters or by MIDI
 void InternalUiBackend::control_set(uint32_t port, float value) {
-    for (auto w : contr) {
-        if (port == (uint32_t) w->data) {
+    queue_.post([this, port, value]() {
+        for (auto w : contr) {
+            if (port != (uint32_t) w->data) continue;
+            const std::vector<EnumPair>& e = bridge->get_enum_pair(w->data);
+            float v = value;
+            for (size_t i = 0; i < e.size(); ++i)
+                if (std::fabs(e[i].val - value) < 0.0001f) v = (float)i;
             xevfunc store = w->func.value_changed_callback;
             w->func.value_changed_callback = dummyCallback;
-            //XLockDisplay(app->dpy);
-            adj_set_value(w->adj, value);
-            //expose_widget(w);
-            //XFlush(app->dpy);
-           // XUnlockDisplay(app->dpy);
+            adj_set_value(w->adj, v);
             w->func.value_changed_callback = store;
         }
-    }
+    });
 }
 
 Widget_t *InternalUiBackend::get_widget_from_urid(const std::string urid) {
@@ -386,46 +389,35 @@ Widget_t *InternalUiBackend::get_widget_from_urid(const std::string urid) {
     return nullptr;
 }
 
+// patch_set() and control_set() come from the thread of the host, the widgets
+// are changed in the X thread.
 void InternalUiBackend::patch_set(const std::string property, float v) {
-    Widget_t *wid = get_widget_from_urid(property);
-    if (wid) {
-        XLockDisplay(app->dpy);
+    queue_.post([this, property, v]() {
+        Widget_t *wid = get_widget_from_urid(property);
+        if (!wid) return;
+        xevfunc store = wid->func.value_changed_callback;
+        wid->func.value_changed_callback = dummyCallback;   // don't send it back
         adj_set_value(wid->adj, v);
-        XFlush(app->dpy);
-        XUnlockDisplay(app->dpy);
-    }
+        wid->func.value_changed_callback = store;
+    });
 }
 void InternalUiBackend::patch_set(const std::string property, int v) {
-    Widget_t *wid = get_widget_from_urid(property);
-    if (wid) {
-        XLockDisplay(app->dpy);
-        adj_set_value(wid->adj, (float)v);
-        XFlush(app->dpy);
-        XUnlockDisplay(app->dpy);
-    }  
+    patch_set(property, (float)v);
 }
 void InternalUiBackend::patch_set(const std::string property, bool v) {
-    Widget_t *wid = get_widget_from_urid(property);
-    if (wid) {
-        XLockDisplay(app->dpy);
-        adj_set_value(wid->adj, (float)v);
-        XFlush(app->dpy);
-        XUnlockDisplay(app->dpy);
-    }
+    patch_set(property, (float)v);
 }
 void InternalUiBackend::patch_set(const std::string property, const char* path) {
-    Widget_t *wid = get_widget_from_urid(property);
-    if (wid) {
-        const char* filename = strrchr(path, '/');
-        filename = filename ? filename + 1 : path;
+    const std::string file = path ? path : "";
+    queue_.post([this, property, file]() {
+        Widget_t *wid = get_widget_from_urid(property);
+        if (!wid) return;
+        const char* filename = strrchr(file.c_str(), '/');
+        filename = filename ? filename + 1 : file.c_str();
         utf8crop_middle(wid->input_label, filename, 15);
-        XLockDisplay(app->dpy);
         wid->label = wid->input_label;
         expose_widget(wid);
-        XFlush(app->dpy);
-        XUnlockDisplay(app->dpy);
-    }
-    //fprintf(stderr, "%s %s\n", property.c_str(), path);
+    });
 }
 
 bool InternalUiBackend::create_ui(int w, int h) {
@@ -459,6 +451,7 @@ bool InternalUiBackend::create_ui(int w, int h) {
         // the window X (or the WM) only hides the GUI, the plugin keeps running.
         // Closing the plugin is a separate action (HostActions::close_host).
         self->visible_ = false;
+        self->params_.hide();
         if (self->exit_on_close) if (self->close_cb_) self->close_cb_();
     };
     window_->func.map_notify_callback = [] (void *w_, void* ) {
@@ -507,7 +500,8 @@ bool InternalUiBackend::create_ui(int w, int h) {
         }
     };
 
-    presets_ = add_combobox(header_, "", 20,2,200,28);
+    // narrower when the button of the parameters is beside it
+    presets_ = add_combobox(header_, "", 20,2, params_ ? 150 : 200,28);
     set_widget_color(presets_->childlist->childs[1]->childlist->childs[0], 
         (Color_state)0, (Color_mod)2, 0.145f, 0.153f, 0.169f, 1.0f);
     presets_->scale.gravity = EASTNORTH;
@@ -530,6 +524,8 @@ bool InternalUiBackend::create_ui(int w, int h) {
         self->bridge->applyPreset(p.uri, p.label);
     };
 
+    params_.create(window_, header_, bridge->getPluginName() + " - Parameters", 175, 4, 48, 30);
+
     container_ = create_widget(app, window_, 0, 35, w, h-35);
     container_->parent_struct = this;
     container_->scale.gravity = NORTHWEST;
@@ -541,6 +537,7 @@ bool InternalUiBackend::create_ui(int w, int h) {
 
     widget_set_dnd_aware(window_);
     createController();
+    queue_.open(app);
     std::string name = bridge->getPluginName();
     os_set_title(window_, name.c_str());
     if (!start_hidden_) widget_show_all(window_);
@@ -550,30 +547,31 @@ bool InternalUiBackend::create_ui(int w, int h) {
 }
 
 void InternalUiBackend::set_preset_name(const std::string pname) {
-    presetName = pname;
-    XLockDisplay(app->dpy);
-    std::string name = bridge->getPluginName() + " - " + presetName;
-    os_set_title(window_, name.c_str());
-    if (presets_) {
-        xevfunc store = presets_->func.value_changed_callback;
-        presets_->func.value_changed_callback = dummyCallback;
-        int i = 0;
-        int set = 0;
-        for (auto& p : preset_list_) {
-            i++;
-            if (presetName.compare(p.label) == 0) {
-                set = i;
+    queue_.post([this, pname]() {
+        presetName = pname;
+        std::string name = bridge->getPluginName() + " - " + presetName;
+        os_set_title(window_, name.c_str());
+        if (presets_) {
+            xevfunc store = presets_->func.value_changed_callback;
+            presets_->func.value_changed_callback = dummyCallback;
+            int i = 0;
+            int set = 0;
+            for (auto& p : preset_list_) {
+                i++;
+                if (presetName.compare(p.label) == 0) {
+                    set = i;
+                }
             }
+            combobox_set_active_entry(presets_, set);
+            setCtrlValues();
+            presets_->func.value_changed_callback = store;
         }
-        combobox_set_active_entry(presets_, set);
-        setCtrlValues();
-        presets_->func.value_changed_callback = store;
-    }
-    XFlush(app->dpy);
-    XUnlockDisplay(app->dpy);
+    });
 }
 
 void InternalUiBackend::close_window() {
+    queue_.close();
+    params_.destroy();
     if(window_ && app) { 
         destroy_widget(window_, app);
         XFlush(app->dpy);

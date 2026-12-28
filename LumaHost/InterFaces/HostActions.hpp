@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <cmath>
+
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -37,6 +39,34 @@ public:
         std::string symbol, name, group;
         float min = 0.0f, max = 1.0f, def = 0.0f;
         bool stepped = false;       // a switch, an integer or a list
+        uint32_t steps = 0;         // of a stepped one, 0: not known
+        bool list = false;          // the steps are names
+        bool log = false;           // logarithmic scale
+        std::vector<float> points;  // the only values it takes (LV2 scale points)
+
+        // the value of a position 0..1 of a control, and back
+        float to_value(float n) const {
+            n = n < 0.0f ? 0.0f : n > 1.0f ? 1.0f : n;
+            if (points.size() > 1) return points[(size_t)std::lround(n * (points.size() - 1))];
+            if (stepped && steps > 0) n = std::round(n * steps) / steps;
+            const float v = log && min > 0.0f ? min * std::pow(max / min, n) : min + n * (max - min);
+            return stepped && steps == 0 ? std::round(v) : v;
+        }
+
+        float to_norm(float v) const {
+            float n = 0.0f;
+            if (points.size() > 1) {
+                size_t best = 0;
+                for (size_t i = 1; i < points.size(); ++i)
+                    if (std::fabs(points[i] - v) < std::fabs(points[best] - v)) best = i;
+                n = (float)best / (points.size() - 1);
+            } else if (log && min > 0.0f && v > 0.0f) {
+                n = std::log(v / min) / std::log(max / min);
+            } else if (max > min) {
+                n = (v - min) / (max - min);
+            }
+            return n < 0.0f ? 0.0f : n > 1.0f ? 1.0f : n;
+        }
     };
     struct PluginControls {
         std::string name, uri;
@@ -67,6 +97,10 @@ public:
     // in), 0: none. Set once by the owner of the registry, asked when a GUI is
     // created or shown, as the patchbay window can move (plugin: the host).
     std::function<unsigned long()> owner_window;
+
+    // A window of a plugin asks for another channel layout. Set by the application,
+    // which has to reload the plugin later, not inside this call.
+    std::function<void(const std::string&, const std::string&)> request_layout;
     unsigned long owner() { return owner_window ? owner_window() : 0; }
 
     // Hide the GUIs of all plugins (the patchbay goes away, the plugins keep

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "ParamModel.hpp"
 #include "lv2_ringbuffer.h"
 
 #include <lilv/lilv.h>
@@ -126,6 +127,8 @@ public:
                 &ui_needs_control_update, &ui_needs_initial_update);
             load_defaults();
             store_default(feat_);
+            init_midi_learn();
+            request_params();
         } else {
             closeHost();
         }
@@ -166,6 +169,91 @@ public:
     // process gives each its own. It has to outlive the host.
     void setHostActions(HostActions* a) override { actions_ = a ? a : &HostActions::global(); }
 
+    // the editor for the parameters, set before initUi()
+    void set_param_window_factory(ParamWindowFactory f) { param_window_factory = std::move(f); }
+
+    void list_controls(std::vector<HostActions::CtrlInfo>& out) const {
+        for (const auto& p : ports) {
+            if (!p.is_control || !p.is_input || p.df == dtp_no_gui) continue;
+            // not the ones that only show something, fire or have no meaning
+            if (p.dt == tp_display || p.dt == tp_none || p.dt == tp_trigger || p.dt == tp_atom) continue;
+            if (!(p.fmax > p.fmin)) continue;
+            HostActions::CtrlInfo c;
+            c.port = p.index;
+            c.symbol = p.symbol ? p.symbol : "";
+            c.name = p.name ? p.name : c.symbol;
+            c.group = p.group_name;
+            c.min = p.fmin;
+            c.max = p.fmax;
+            c.def = p.defvalue;
+            c.stepped = (p.dt == tp_toggle || p.dt == tp_enum || p.dt == tp_int || p.dt == tp_enabled);
+            if (p.dt == tp_toggle || p.dt == tp_enabled) c.steps = 1;
+            else if (p.dt == tp_int) c.steps = (uint32_t)std::lround(p.fmax - p.fmin);
+            else if (p.dt == tp_enum && p.enumdict.size() > 1) {
+                c.list = true;
+                c.steps = (uint32_t)p.enumdict.size() - 1;
+                for (const auto& e : p.enumdict) c.points.push_back(e.val);
+            }
+            c.log = p.dt == tp_scale_log;
+            out.push_back(std::move(c));
+        }
+        for (const auto& p : ports) {
+            if (!p.is_param()) continue;
+            HostActions::CtrlInfo c;
+            c.port = p.index;
+            c.symbol = p.uri;
+            c.name = p.name ? p.name : p.uri.substr(p.uri.find_last_of("#/") + 1);
+            c.group = p.group_name;
+            c.min = p.fmin;
+            c.max = p.fmax;
+            c.def = p.defvalue;
+            c.stepped = p.dt == tp_toggle || p.dt == tp_int;
+            if (p.dt == tp_toggle) c.steps = 1;
+            else if (p.dt == tp_int) c.steps = (uint32_t)std::lround(p.fmax - p.fmin);
+            out.push_back(std::move(c));
+        }
+    }
+
+    // a value as the list shows it
+    std::string param_text(uint32_t index, float v) const {
+        for (const auto& p : ports) {
+            if (p.index != index) continue;
+            if (p.dt == tp_toggle || p.dt == tp_enabled) return v > 0.5f ? "on" : "off";
+            for (const auto& e : p.enumdict)
+                if (std::fabs(e.val - v) < 1e-4f) return e.label;
+            break;
+        }
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.5g", v);
+        return buf;
+    }
+
+    // MIDI learn works without a MIDI input of the plugin too
+    void init_midi_learn() {
+        std::vector<HostActions::CtrlInfo> list;
+        list_controls(list);
+        midi_learn.set_params(list);
+        if (list.empty()) return;
+        for (const auto& p : ports)
+            if (p.is_midi && p.is_input) return;
+        ctrl_port = engine->create_midi_port("midi_in", true);
+        ctrl_in = dynamic_cast<IMidiPort*>(ctrl_port.get());
+    }
+
+    // the window of the UI gets the list of the parameters beside it
+    bool create_backend_window() {
+        if (param_window_factory) {
+            ParamModel m;
+            list_controls(m.params);
+            m.get = [this](uint32_t port) { return get_control(port); };
+            m.set = [this](uint32_t port, float v) { set_control(port, v); };
+            m.text = [this](uint32_t port, float v) { return param_text(port, v); };
+            m.midi = &midi_learn;
+            if (!m.params.empty()) backend->set_param_window(param_window_factory(std::move(m)));
+        }
+        return backend->create_ui(640, 480);
+    }
+
     // let other parts of the application (patchbay) show/hide our GUI
     void register_host_actions() {
         std::string n = engine ? engine->instance_name() : std::string();
@@ -186,26 +274,18 @@ public:
         };
         e.close_host = [this]() { request_shutdown(); };
         e.uri = plugin_uri;
-        e.save_state = [this](const std::string& dir) { return save_state(dir, feat_); };
-        e.restore_state = [this](const std::string& dir) { return restore_state(dir, feat_); };
-        e.list_controls = [this](std::vector<HostActions::CtrlInfo>& out) {
-            for (const auto& p : ports) {
-                if (!p.is_control || !p.is_input || p.df == dtp_no_gui) continue;
-                // not the ones that only show something, fire or have no meaning
-                if (p.dt == tp_display || p.dt == tp_none || p.dt == tp_trigger || p.dt == tp_atom) continue;
-                if (!(p.fmax > p.fmin)) continue;
-                HostActions::CtrlInfo c;
-                c.port = p.index;
-                c.symbol = p.symbol ? p.symbol : "";
-                c.name = p.name ? p.name : c.symbol;
-                c.group = p.group_name;
-                c.min = p.fmin;
-                c.max = p.fmax;
-                c.def = p.defvalue;
-                c.stepped = (p.dt == tp_toggle || p.dt == tp_enum || p.dt == tp_int || p.dt == tp_enabled);
-                out.push_back(std::move(c));
-            }
+        e.save_state = [this](const std::string& dir) {
+            const bool ok = save_state(dir, feat_);
+            midi_learn.save(dir);
+            return ok;
         };
+        e.restore_state = [this](const std::string& dir) {
+            midi_learn.load(dir);
+            const bool ok = restore_state(dir, feat_);
+            request_params();
+            return ok;
+        };
+        e.list_controls = [this](std::vector<HostActions::CtrlInfo>& out) { list_controls(out); };
         e.set_control = [this](uint32_t port, float v) { set_control(port, v); };
         e.get_control = [this](uint32_t port) { return get_control(port); };
         actions_->add(action_name, std::move(e));
@@ -241,6 +321,8 @@ public:
         }
 
         engine->deactivate();
+        ctrl_port.reset();
+        ctrl_in = nullptr;
         engine->close();
 
         if (instance) {
@@ -324,6 +406,9 @@ public:
             }
             // run the host window
             backend->poll_events();
+            midi_learn.poll([this](uint32_t port, float v) { set_control(port, v); });
+            send_changed_params();
+            backend->pump_params();
 
             if (ui_dirty.exchange(false)) send_control_outputs();
             if (ui_needs_initial_update.exchange(false))
@@ -509,12 +594,22 @@ public:
                 ui_dirty.store(true);
                 return;
             }
+            if (p.index == (size_t)index && p.is_param()) {
+                // a patch:Set to the plugin, the GUI hears of it in runUi()
+                if (p.dt == tp_toggle)   patch_set_value(p.uri, value > 0.5f);
+                else if (p.dt == tp_int) patch_set_value(p.uri, (int)std::lround(value));
+                else                     patch_set_value(p.uri, value);
+                std::lock_guard<std::mutex> l(patch_mtx);
+                if (std::find(patch_changed.begin(), patch_changed.end(), index) == patch_changed.end())
+                    patch_changed.push_back(index);
+                return;
+            }
         }
     }
 
     float get_control(uint32_t index) const override {
         for (const auto& p : ports) {
-            if (p.index == (size_t)index && p.is_control)
+            if (p.index == (size_t)index && (p.is_control || p.is_param()))
                 return p.control;
         }
 
@@ -544,6 +639,7 @@ public:
 
         auto& p = ports[port];
         if (!p.is_atom || !p.atom_state) return;
+        std::lock_guard<std::mutex> l(ui_ring_mtx);
         if (lv2_ringbuffer_write_space(p.atom_state->ui_to_dsp) >= size) {
             lv2_ringbuffer_write(p.atom_state->ui_to_dsp, (const char*)data, size);
         }
@@ -577,6 +673,7 @@ public:
         host_worker.wait_until_idle();
         host_worker.clear_responses();
         apply_preset(uri, feat_);
+        request_params();
         preset_label = label;
         if (backend) backend->set_preset_name(preset_label);
     }
@@ -590,6 +687,7 @@ public:
         host_worker.clear_responses();
         restore_default(feat_);
         ui_needs_initial_update.store(true);
+        request_params();
     }
 
     const std::string& getPluginName() const override {
@@ -943,6 +1041,7 @@ private:
 
     int process(uint32_t nframes) {
         if (shutdown.load()) return 0;
+        midi_learn.read(ctrl_in, nframes);
         for (Port& p : ports) {
             // connect all audio ports
             if (p.is_audio) {
@@ -972,6 +1071,7 @@ private:
                     for (uint32_t i = 0; i < event_count; ++i) {
                         DspMidiEvent ev;
                         mb->get_event(i, ev);
+                        if (midi_learn.midi(ev.data, ev.size)) continue;   // ours, not the plugin's
                         uint8_t evbuf[sizeof(LV2_Atom_Event) + required_atom_size];
                         LV2_Atom_Event* aev = (LV2_Atom_Event*)evbuf;
                         aev->time.frames = ev.frame;
@@ -1075,23 +1175,10 @@ private:
 ****************************************************************/
 
     template<typename T>
-    void patch_set_value(const std::string& uri, const T& value) {
-        int patch_atom_in = -1;
-        for (size_t i = 0; i < ports.size(); ++i) {
-            if (ports[i].is_atom && ports[i].is_input) {
-                patch_atom_in = i;
-                break;
-            }
-        }
-        if (patch_atom_in < 0) return;
-        Port& atom = ports[patch_atom_in];
-        AtomState* st = atom.atom_state;
-        if (!st) return;
-
-        uint8_t obj_buf[512];
+    LV2_Atom* forge_patch_set(uint8_t* buf, size_t cap, const std::string& uri, const T& value) {
         LV2_Atom_Forge forge;
         lv2_atom_forge_init(&forge, &um);
-        lv2_atom_forge_set_buffer(&forge, obj_buf, sizeof(obj_buf));
+        lv2_atom_forge_set_buffer(&forge, buf, cap);
         LV2_Atom_Forge_Frame frame;
         LV2_Atom* msg = (LV2_Atom*)lv2_atom_forge_object(&forge, &frame, 0, urids.patch_Set);
         lv2_atom_forge_key(&forge, urids.patch_property);
@@ -1111,8 +1198,88 @@ private:
         }
 
         lv2_atom_forge_pop(&forge, &frame);
+        return msg;
+    }
+
+    // remember the value of a numeric parameter which passes by
+    void note_patch(const LV2_Atom* atom) {
+        if (atom->type != urids.atom_Object) return;
+        const LV2_Atom_Object* obj = (const LV2_Atom_Object*)atom;
+        if (obj->body.otype != urids.patch_Set) return;
+        const LV2_Atom* property = nullptr;
+        const LV2_Atom* value = nullptr;
+        lv2_atom_object_get(obj, urids.patch_property, &property, urids.patch_value, &value, 0);
+        if (!property || !value || property->type != urids.atom_URID) return;
+        float v;
+        if (value->type == urids.atom_Float)     v = ((const LV2_Atom_Float*)value)->body;
+        else if (value->type == urids.atom_Int)  v = (float)((const LV2_Atom_Int*)value)->body;
+        else if (value->type == urids.atom_Bool) v = ((const LV2_Atom_Bool*)value)->body ? 1.0f : 0.0f;
+        else return;
+        const char* uri = unmap_uri(this, ((const LV2_Atom_URID*)property)->body);
+        if (!uri) return;
+        for (Port& p : ports)
+            if (p.is_param() && p.uri == uri) p.control = v;
+    }
+
+    // parameters changed by the list or MIDI: the GUI doesn't know yet,
+    // thread of the host
+    void send_changed_params() {
+        std::vector<uint32_t> changed;
+        {
+            std::lock_guard<std::mutex> l(patch_mtx);
+            changed.swap(patch_changed);
+        }
+        if (changed.empty()) return;
+        int notify = -1;
+        for (const Port& p : ports)
+            if (p.is_atom && !p.is_input && !p.is_midi) { notify = (int)p.index; break; }
+        for (uint32_t i : changed) {
+            const Port& p = ports[i];
+            const float v = p.control;
+            uint8_t buf[512];
+            LV2_Atom* msg;
+            if (p.dt == tp_toggle) {
+                msg = forge_patch_set(buf, sizeof(buf), p.uri, v > 0.5f);
+                if (backend) backend->patch_set(p.uri, v > 0.5f);
+            } else if (p.dt == tp_int) {
+                msg = forge_patch_set(buf, sizeof(buf), p.uri, (int)std::lround(v));
+                if (backend) backend->patch_set(p.uri, (int)std::lround(v));
+            } else {
+                msg = forge_patch_set(buf, sizeof(buf), p.uri, v);
+                if (backend) backend->patch_set(p.uri, v);
+            }
+            if (ui_desc && ui_handle && notify >= 0)
+                ui_desc->port_event(ui_handle, notify, lv2_atom_total_size(msg),
+                                    urids.atom_eventTransfer, msg);
+        }
+    }
+
+    // ask the plugin for the values of its parameters
+    void request_params() {
+        for (const Port& p : ports)
+            if (p.is_param()) { send_patch_get(""); return; }
+    }
+
+    template<typename T>
+    void patch_set_value(const std::string& uri, const T& value) {
+        int patch_atom_in = -1;
+        for (size_t i = 0; i < ports.size(); ++i) {
+            if (ports[i].is_atom && ports[i].is_input) {
+                patch_atom_in = i;
+                break;
+            }
+        }
+        if (patch_atom_in < 0) return;
+        Port& atom = ports[patch_atom_in];
+        AtomState* st = atom.atom_state;
+        if (!st) return;
+
+        uint8_t obj_buf[512];
+        LV2_Atom* msg = forge_patch_set(obj_buf, sizeof(obj_buf), uri, value);
+        note_patch(msg);
 
         size_t size = lv2_atom_total_size(msg);
+        std::lock_guard<std::mutex> l(ui_ring_mtx);
         if (lv2_ringbuffer_write_space(atom.atom_state->ui_to_dsp) >= size) {
             lv2_ringbuffer_write(atom.atom_state->ui_to_dsp, (const char*)msg, size);
         }
@@ -1145,12 +1312,14 @@ private:
         lv2_atom_forge_pop(&forge, &frame);
 
         size_t size = lv2_atom_total_size(msg);
+        std::lock_guard<std::mutex> l(ui_ring_mtx);
         if (lv2_ringbuffer_write_space(atom.atom_state->ui_to_dsp) >= size) {
             lv2_ringbuffer_write(atom.atom_state->ui_to_dsp, (const char*)msg, size);
         }
     }
 
     void handle_atom(const LV2_Atom* atom) {
+        note_patch(atom);
         if (!backend) return;
         if (atom->type != urids.atom_Object) return;
         const LV2_Atom_Object* obj = (const LV2_Atom_Object*)atom;
@@ -1200,6 +1369,8 @@ private:
         }
 
         if (p.is_atom) {
+            if (size >= sizeof(LV2_Atom)) self->note_patch((const LV2_Atom*)buf);
+            std::lock_guard<std::mutex> l(self->ui_ring_mtx);
             if (lv2_ringbuffer_write_space(p.atom_state->ui_to_dsp) >= size) {
                 lv2_ringbuffer_write(p.atom_state->ui_to_dsp, (const char*)buf, size);
             }
@@ -1237,7 +1408,11 @@ private:
     }
 
     void send_control_values() {
-        if (!ui_handle) return;
+        if (!ui_handle) {                   // the internal UI has no LV2 UI instance
+            for (auto& p : ports)
+                if (p.is_control && p.is_input) backend->control_set(p.index, p.control);
+            return;
+        }
         for (auto& p : ports)
             if (p.is_control && p.is_input) {
                 ui_desc->port_event(
@@ -1357,7 +1532,7 @@ private:
             backend->attach_bridge(this);
             backend->set_close_callback([this]() {request_shutdown();});
             if (!ui_needs_control_update.load()) load_defaults();
-            if (!backend->create_ui(640, 480)) {
+            if (!create_backend_window()) {
                 return false;
             }
             return true;
@@ -1405,7 +1580,7 @@ private:
         }
         ui_desc = plugin_gui;
         // Create backend window
-        if (!backend->create_ui(640, 480)) {
+        if (!create_backend_window()) {
             free(bundle);
             return false;
         }
@@ -1484,6 +1659,13 @@ private:
     std::string plugin_name;
     std::string action_name;
     bool start_hidden = false;
+    std::mutex ui_ring_mtx;                 // more than one thread writes to the plugin
+    std::mutex patch_mtx;
+    std::vector<uint32_t> patch_changed;    // parameters the GUI has to hear of
+    ParamWindowFactory param_window_factory;
+    MidiLearn midi_learn;
+    std::unique_ptr<IDspPort> ctrl_port;    // MIDI learn of a plugin without MIDI input
+    IMidiPort* ctrl_in = nullptr;
     HostActions* actions_ = &HostActions::global();
     UiGeometry start_geo;
     bool has_start_geo = false;

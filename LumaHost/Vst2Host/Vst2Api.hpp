@@ -19,6 +19,8 @@
 
 namespace vst2 {
 
+constexpr int effGetParamLabelOp = 6;
+constexpr int effGetParamDisplayOp = 7;
 constexpr int effGetChunkOp = 23;
 constexpr int effSetChunkOp = 24;
 constexpr int flagsProgramChunks = 1 << 5;
