@@ -55,13 +55,13 @@ inline bool apply(Display* dpy, Window win, const UiGeometry& in, UiGeometry* ou
                        hints.min_width == hints.max_width && hints.min_height == hints.max_height;
 
     int w = in.w, h = in.h;
-    if (hints.flags & PMinSize) { w = std::max(w, hints.min_width); h = std::max(h, hints.min_height); }
-    if (hints.flags & PMaxSize) { w = std::min(w, hints.max_width); h = std::min(h, hints.max_height); }
+    if (hints.flags & PMinSize) { w = std::max<int>(w, hints.min_width); h = std::max<int>(h, hints.min_height); }
+    if (hints.flags & PMaxSize) { w = std::min<int>(w, hints.max_width); h = std::min<int>(h, hints.max_height); }
 
     const int sw = DisplayWidth(dpy, DefaultScreen(dpy));
     const int sh = DisplayHeight(dpy, DefaultScreen(dpy));
-    int x = std::clamp(in.x, 0, std::max(0, sw - 100));
-    int y = std::clamp(in.y, 0, std::max(0, sh - 100));
+    int x = std::clamp(in.x, 0, std::max<int>(0, sw - 100));
+    int y = std::clamp(in.y, 0, std::max<int>(0, sh - 100));
 
     hints.flags |= USPosition | PWinGravity;
     hints.x = x; hints.y = y;

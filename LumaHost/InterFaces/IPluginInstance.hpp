@@ -29,13 +29,13 @@ class HostActions;
     the UI backends) stays in the class of that format.
 ****************************************************************/
 
-enum class PluginFormat { LV2, CLAP, VST3, VST2 };
+enum class PluginFormat { LV2, CLAP, VST3, VST2, JSFX, LADSPA };
 
 // which plugin to load
 struct PluginRef {
     PluginFormat format = PluginFormat::LV2;
-    std::string id;     // LV2: the plugin URI, CLAP: the plugin id, VST3: the class id (32 hex digits), VST2: see Vst2Scanner
-    std::string path;   // CLAP: the .clap file, VST3: the bundle, VST2: the .so file, empty for LV2
+    std::string id;     // LV2: the plugin URI, CLAP: the plugin id, VST3: the class id (32 hex digits), VST2: see Vst2Scanner, JSFX: path below the root, LADSPA: "file.so:label"
+    std::string path;   // CLAP: the .clap file, VST3: the bundle, VST2: the .so file, JSFX: the script, LADSPA: the .so file, empty for LV2
     std::string layout{};     // channels "in/out" ("4/2"), empty: what the plugin starts with (VST3)
 };
 

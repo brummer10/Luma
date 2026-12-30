@@ -36,7 +36,7 @@ struct SessionPlugin {
     bool has_window = false;    // position and size of the GUI window are known
     int  win_x = 0, win_y = 0, win_w = 0, win_h = 0;
     std::string layout{};           // channels "in/out", empty: the default of the plugin
-    std::string format = "lv2"; // "lv2", "clap", "vst3" or "vst2"; a session without it holds LV2 plugins
+    std::string format = "lv2"; // "lv2", "clap", "vst3", "vst2", "jsfx" or "ladspa"; a session without it holds LV2 plugins
     std::string path = "";      // CLAP: the .clap file, the id finds the plugin when it moved
 };
 

@@ -256,3 +256,16 @@ hand, the header of the file says how.
 
 The headers of CLAP (MIT) and the VST3 description "travesty" (ISC) are not part of this
 folder, Luma takes them from the `THAP` submodule. LumaHost itself is BSD-3-Clause.
+
+## JSFX
+
+`JsfxHost/` runs JSFX effects with ysfx. Link `bin/ysfx-gfx1/libysfx.a` (see `ysfx.mk` in
+the root of the repository) and add `ysfx/include` to the include path.
+`set_window_factory()` provides the window for `@gfx`, `set_param_window_factory()` the
+parameters. The `@gfx` view is plain X11 (`JsfxGfxViewX11`) unless `set_view_factory()`
+gives another one, like `BackEnds/JsfxGfxViewXputty.hpp`. With `NOGUI` defined, build with `YSFX_GFX=0`.
+
+## LADSPA
+
+`LadspaHost/` runs LADSPA plugins. It needs `ladspa.h`, a copy in that folder wins over
+the one of the system, and `-ldl`. `set_param_window_factory()` provides the editor.

@@ -17,6 +17,8 @@
 #include "ClapHost.hpp"
 #include "Vst3Host.hpp"
 #include "Vst2Host.hpp"
+#include "JsfxHost.hpp"
+#include "LadspaHost.hpp"
 #include "HostConsole.h"
 #include "JackEngine.hpp"
 #include "../PwJack.h"
@@ -234,14 +236,17 @@ static constexpr int PICK_SWITCH = -3;     // Tab: the list of the next format
 static PluginFormat next_format(PluginFormat f) {
     return f == PluginFormat::LV2 ? PluginFormat::CLAP
          : f == PluginFormat::CLAP ? PluginFormat::VST3
-         : f == PluginFormat::VST3 ? PluginFormat::VST2 : PluginFormat::LV2;
+         : f == PluginFormat::VST3 ? PluginFormat::VST2
+         : f == PluginFormat::VST2 ? PluginFormat::JSFX
+         : f == PluginFormat::JSFX ? PluginFormat::LADSPA : PluginFormat::LV2;
 }
 
 // the line which shows the formats, the one of the list in brackets
 static void print_formats(PluginFormat f) {
     const std::pair<PluginFormat, const char*> formats[] = {
         {PluginFormat::LV2, "LV2"}, {PluginFormat::CLAP, "CLAP"}, {PluginFormat::VST3, "VST3"},
-        {PluginFormat::VST2, "VST2"}};
+        {PluginFormat::VST2, "VST2"}, {PluginFormat::JSFX, "JSFX"},
+        {PluginFormat::LADSPA, "LADSPA"}};
     for (const auto& e : formats) {
         if (e.first == f) { blue(); std::cout << "[" << e.second << "] "; clear_color(); }
         else std::cout << " " << e.second << "  ";
@@ -427,7 +432,7 @@ static void clear_found_line() {
     clear_previous_output();
 }
 
-// CLAP, VST3 and VST2: pick one of the plugins matching name and run it, or switch to
+// CLAP, VST3, VST2, JSFX and LADSPA: pick one of the plugins matching name and run it, or switch to
 // the next format. False when the user left the list or nothing was found, the
 // program ends then.
 static bool run_plugin(PluginFormat& format, std::string& name, int pad) {
@@ -440,8 +445,12 @@ static bool run_plugin(PluginFormat& format, std::string& name, int pad) {
         for (const auto& c : ClapScanner().scan()) add(c.id, c.name, c.path);
     else if (format == PluginFormat::VST3)
         for (const auto& c : Vst3Scanner().scan()) add(c.id, c.name, c.path);
-    else
+    else if (format == PluginFormat::VST2)
         for (const auto& c : Vst2Scanner().scan()) add(c.id, c.name, c.path);
+    else if (format == PluginFormat::JSFX)
+        for (const auto& c : JsfxScanner().scan()) add(c.id, c.name, c.path);
+    else
+        for (const auto& c : LadspaScanner().scan()) add(c.id, c.name, c.path);
 
     // without a name (also: back after "quit") the list is shown, even for one plugin
     const bool named = !name.empty();
@@ -481,6 +490,14 @@ static bool run_plugin(PluginFormat& format, std::string& name, int pad) {
         host = clap;
     } else if (format == PluginFormat::VST3) {
         host = mh.create_instance<Vst3Host>();
+    } else if (format == PluginFormat::LADSPA) {
+        LadspaHost* ls = mh.create_instance<LadspaHost>();
+        ls->set_main_thread_runner([](std::function<bool()> f) { return mh.invoke(std::move(f)); });
+        host = ls;
+    } else if (format == PluginFormat::JSFX) {
+        JsfxHost* js = mh.create_instance<JsfxHost>();
+        js->set_main_thread_runner([](std::function<bool()> f) { return mh.invoke(std::move(f)); });
+        host = js;
     } else {
         Vst2Host* v2 = mh.create_instance<Vst2Host>();
         v2->set_main_thread_runner([](std::function<bool()> f) { return mh.invoke(std::move(f)); });
@@ -519,9 +536,11 @@ int main(int argc, char *argv[]) {
         else if (arg == "--clap") format = PluginFormat::CLAP;
         else if (arg == "--vst3") format = PluginFormat::VST3;
         else if (arg == "--vst2") format = PluginFormat::VST2;
+        else if (arg == "--jsfx") format = PluginFormat::JSFX;
+        else if (arg == "--ladspa") format = PluginFormat::LADSPA;
         else if (arg == "-h" || arg == "--help") {
-            std::cout << "Usage: " << argv[0] << " [--lv2|--clap|--vst3|--vst2] [name or id]\n"
-                      << "Tab in the plugin list switches between LV2, CLAP, VST3 and VST2\n";
+            std::cout << "Usage: " << argv[0] << " [--lv2|--clap|--vst3|--vst2|--jsfx|--ladspa] [name or id]\n"
+                      << "Tab in the plugin list switches between LV2, CLAP, VST3, VST2, JSFX and LADSPA\n";
             return 0;
         } else if (arg != "--no-pw-jack") uri = arg;
     }

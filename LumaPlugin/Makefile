@@ -6,6 +6,10 @@
 PLUGIN_NAME := Luma
 ARCH        := $(shell uname -m)-linux
 
+include ../ysfx.mk
+
+.DEFAULT_GOAL := all
+
 # check if user is root
 user = $(shell whoami)
 ifeq ($(user),root)
@@ -30,11 +34,12 @@ CXXFLAGS += -fvisibility=hidden
 
 LUMA_INCL := -I. -I../Luma -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
              -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/Vst2Host -I$(THAP_DIR)/vst2 -I../LumaHost/LV2Host \
-             -I../LumaHost -I$(THAP_DIR)/clap -I$(THAP_DIR)/vst3 -I$(LIB_DIR)include/
+             -I../LumaHost -I$(THAP_DIR)/clap -I$(THAP_DIR)/vst3 -I$(LIB_DIR)include/ \
+             -I../LumaHost/JsfxHost -I../LumaHost/LadspaHost $(YSFX_INCL)
 VST3_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/vst3
 CLAP_INCL := $(LUMA_INCL) -I$(THAP_DIR) -I$(THAP_DIR)/clap -I$(THAP_DIR)/clap/clap
 
-LDFLAGS := -shared $(LIB_DIR)libxputty.a $(PKG_LIBS) -ldl -lm -lpthread
+LDFLAGS := -shared $(LIB_DIR)libxputty.a $(YSFX_LIB) -Wl,--exclude-libs,ALL $(PKG_LIBS) $(YSFX_LIBS) -ldl -lm -lpthread
 
 BUILD_DIR   := ../bin
 VST3_BUNDLE := $(BUILD_DIR)/$(PLUGIN_NAME).vst3
@@ -59,14 +64,14 @@ debug:
 
 vst3: $(VST3_TARGET)
 
-$(VST3_TARGET): vst3/LumaVST3.cpp $(SOURCES)
+$(VST3_TARGET): vst3/LumaVST3.cpp $(SOURCES) $(YSFX_LIB)
 	$(info $(blue)Build VST3 Plugin $(reset))
 	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -DVST3IPLUG -DISPLUG $(VST3_INCL) $(PKG_CFLAGS) $< -o $@ $(LDFLAGS)
 
 clap: $(CLAP_TARGET)
 
-$(CLAP_TARGET): clap/LumaClap.cpp $(SOURCES)
+$(CLAP_TARGET): clap/LumaClap.cpp $(SOURCES) $(YSFX_LIB)
 	$(info $(blue)Build CLAP Plugin $(reset))
 	mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -DCLAPIPLUG -DISPLUG $(CLAP_INCL) $(PKG_CFLAGS) $< -o $@ $(LDFLAGS)

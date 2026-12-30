@@ -4,8 +4,8 @@
     <img src="https://github.com/brummer10/Luma/blob/main/luma.png?raw=true" />
 </p>
 
-**Luma** is a multi-instance plugin host for Linux. It loads **LV2**, **CLAP** and
-**VST3** plugins, connects them in a patchbay, saves them in sessions, and it runs
+**Luma** is a multi-instance plugin host for Linux. It loads **LV2**, **CLAP**, 
+**VST3**, **VST2**, **JSFX** and **LADSPA** plugins, connects them in a patchbay, saves them in sessions, and it runs
 as a VST3 / CLAP plugin itself. The host library behind it, [LumaHost](LumaHost/ReadMe.md),
 is small and readable, and can be used without Luma.
 
@@ -13,10 +13,11 @@ is small and readable, and can be used without Luma.
 
 # Highlights
 
-- Multi-instance **LV2 / CLAP / VST3** plugin loading, the format is chosen in the browser
-- the GUIs of all three formats in windows of their own, above the patchbay
+- Multi-instance **LV2 / CLAP / VST3 / VST2 / JSFX / LADSPA** plugin loading, the format is chosen in the browser
+- the GUIs of all formats in windows of their own, above the patchbay
 - shared UI + worker threads
-- preset + state support (state for all three formats, presets for LV2)
+- preset + state support (state for all formats, presets for LV2)
+- MIDI learn to control Parameters 
 - **patchbay**: connect the plugins (and other JACK clients) with the mouse
 - **sessions**: save and restore all plugins, their state and the connections
 - **internal engine**: all plugins in one JACK client, with an internal graph
@@ -30,7 +31,7 @@ is small and readable, and can be used without Luma.
 
 ## Core Hosting
 
-- Multi-instance LV2 / CLAP / VST3 plugin hosting
+- Multi-instance LV2 / CLAP / VST3 / VST2 / JSFX / LADSPA plugin hosting
 - JACK audio backend
 - Independent plugin engines
 - Shared worker thread for all plugin instances
@@ -75,6 +76,25 @@ plugin version below).
 Not supported: CLAP plugins with a floating GUI only, VST3 plugins that change their
 buses while running, content scaling of the GUI, transport information (a VST3 plugin
 gets a fixed 120 BPM, not playing). The NO-GUI build loads LV2 plugins only.
+
+## LADSPA
+
+LADSPA plugins are searched in `~/.ladspa` and the `ladspa` folders below `/usr/local/lib`
+and `/usr/lib`, or in the folders of `LADSPA_PATH`. Their controls are shown in the
+parameter window. `ladspa.h` comes from `LumaHost/LadspaHost/` or from the system.
+
+## JSFX
+
+Luma runs JSFX effects through [ysfx](https://github.com/JoepVanlier/ysfx) (Apache-2.0,
+submodule `ysfx`, built by `ysfx.mk`, no CMake needed). Effects are searched in
+`~/.config/REAPER/Effects`, `~/.jsfx`, `/usr/local/share/jsfx` and `/usr/share/jsfx`,
+or in the folders given by `LUMA_JSFX_PATH` (`:` separated). The `Data` folder of an
+effect library is expected beside its `Effects` folder.
+
+Effects with `@gfx` show their own interface, the sliders are in the parameter window.
+`LUMA_JSFX_VIEW=x11` shows `@gfx` in a plain X11 window instead of a libxputty widget.
+`@gfx` needs no GTK, FreeType or Fontconfig: text is drawn with stb_truetype, fonts are
+searched by file name in `/usr/share/fonts` (`.ttf`, `.otf`).
 
 ---
 

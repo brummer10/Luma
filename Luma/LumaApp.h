@@ -22,6 +22,9 @@
 #include "Vst3Host.hpp"
 #include "Vst2Host.hpp"
 #include "LV2Host.hpp"
+// after LV2Host: Xlib defines Bool, which lv2/atom/forge.h uses as a name
+#include "JsfxHost.hpp"
+#include "LadspaHost.hpp"
 #ifndef ISPLUG
 #include "JackEngine.hpp"
 #endif
@@ -30,6 +33,7 @@
 #include "SessionManager.h"
 #include "SilentUiBackend.hpp"
 #ifndef NOGUI
+#include "JsfxGfxViewXputty.hpp"
 #include "XputtyUiBackend.cpp"
 #include "StubGuiBackend.cpp"
 #include "InternalUiBackend.cpp"
@@ -103,6 +107,12 @@ public:
     std::vector<Vst2PluginInfo> vst2_info;
     std::vector<InfoPair> all_vst2;
     bool vst2_scanned = false;
+    std::vector<JsfxPluginInfo> jsfx_info;
+    std::vector<InfoPair> all_jsfx;
+    bool jsfx_scanned = false;
+    std::vector<LadspaPluginInfo> ladspa_info;
+    std::vector<InfoPair> all_ladspa;
+    bool ladspa_scanned = false;
     PluginFormat main_format = PluginFormat::LV2;   // the list of the main window
     std::vector<InfoPair> current_presets;
     std::string find_uri;
@@ -139,6 +149,8 @@ public:
             if (p.format == "clap") ref.format = PluginFormat::CLAP;
             else if (p.format == "vst3") ref.format = PluginFormat::VST3;
             else if (p.format == "vst2") ref.format = PluginFormat::VST2;
+            else if (p.format == "jsfx") ref.format = PluginFormat::JSFX;
+            else if (p.format == "ladspa") ref.format = PluginFormat::LADSPA;
             else if (p.format != "lv2") return "";          // a format this Luma does not know
             if (!loadPlugin(ref, app, !p.gui || hide_plugin_guis, &p) || !cur_host) return "";
             return cur_host->getInstanceName();
@@ -241,10 +253,35 @@ public:
         vst2_scanned = true;
     }
 
+    void ensure_jsfx() {
+        if (jsfx_scanned) return;
+        jsfx_info.clear();
+        all_jsfx.clear();
+        for (auto& c : JsfxScanner().scan()) {
+            bool known = false;
+            for (auto& k : jsfx_info) known = known || k.id == c.id;
+            if (known) continue;
+            jsfx_info.push_back(c);
+            all_jsfx.push_back({c.id, c.name});
+        }
+        jsfx_scanned = true;
+    }
+
+    void ensure_ladspa() {
+        if (ladspa_scanned) return;
+        ladspa_info.clear();
+        all_ladspa.clear();
+        for (auto& c : LadspaScanner().scan()) {
+            ladspa_info.push_back(c);
+            all_ladspa.push_back({c.id, c.name});
+        }
+        ladspa_scanned = true;
+    }
+
     // the format of an entry of the ComboBox of a browser
     static PluginFormat format_from_index(int i) {
         return i == 1 ? PluginFormat::CLAP : i == 2 ? PluginFormat::VST3
-             : i == 3 ? PluginFormat::VST2 : PluginFormat::LV2;
+             : i == 3 ? PluginFormat::VST2 : i == 4 ? PluginFormat::JSFX : i == 5 ? PluginFormat::LADSPA : PluginFormat::LV2;
     }
 
     // the plugins a browser lists for a format
@@ -260,6 +297,14 @@ public:
         if (f == PluginFormat::VST2) {
             ensure_vst2();
             return all_vst2;
+        }
+        if (f == PluginFormat::JSFX) {
+            ensure_jsfx();
+            return all_jsfx;
+        }
+        if (f == PluginFormat::LADSPA) {
+            ensure_ladspa();
+            return all_ladspa;
         }
         return all_plugins;
     }
@@ -280,6 +325,14 @@ public:
         } else if (f == PluginFormat::VST2) {
             ensure_vst2();
             for (auto& c : vst2_info)
+                if (c.id == id) { r.path = c.path; break; }
+        } else if (f == PluginFormat::JSFX) {
+            ensure_jsfx();
+            for (auto& c : jsfx_info)
+                if (c.id == id) { r.path = c.path; break; }
+        } else if (f == PluginFormat::LADSPA) {
+            ensure_ladspa();
+            for (auto& c : ladspa_info)
                 if (c.id == id) { r.path = c.path; break; }
         }
         return r;
@@ -342,6 +395,31 @@ public:
                 #endif
                 break;
             }
+            case PluginFormat::JSFX: {
+                JsfxHost* js = mh.create_instance<JsfxHost>();
+                cur_host = js;
+                js->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
+                #ifndef NOGUI
+                if (gui) {
+                    // LUMA_JSFX_VIEW=x11 takes the plain X11 view
+                    const char* v = std::getenv("LUMA_JSFX_VIEW");
+                    if (!v || std::string(v) != "x11")
+                        js->set_view_factory([xapp]() { return std::make_unique<JsfxGfxViewXputty>(xapp); });
+                    js->set_window_factory([xapp]() { return std::make_unique<XputtyHostWindow>(xapp); });
+                    js->set_param_window_factory(param_window(xapp));
+                }
+                #endif
+                break;
+            }
+            case PluginFormat::LADSPA: {
+                LadspaHost* ls = mh.create_instance<LadspaHost>();
+                cur_host = ls;
+                ls->set_main_thread_runner([this](std::function<bool()> f) { return mh.invoke(std::move(f)); });
+                #ifndef NOGUI
+                if (gui) ls->set_param_window_factory(param_window(xapp));
+                #endif
+                break;
+            }
             case PluginFormat::CLAP: {
                 ClapHost* clap = mh.create_instance<ClapHost>();
                 cur_host = clap;
@@ -390,7 +468,7 @@ public:
             if (h->initUi()) h->setRun();
             return true;
         };
-        // CLAP, VST3 and VST2: load and GUI in the thread which later runs the plugin.
+        // CLAP, VST3, VST2, JSFX and LADSPA: load and GUI in the thread which later runs the plugin.
         // JUCE takes that one as its message thread, a load from another one hangs.
         const bool own_thread = ref.format != PluginFormat::LV2;
         const bool ok = own_thread ? mh.invoke(start) : start();
@@ -447,6 +525,44 @@ public:
                         ref.path = v2[0].path;
                         find_uri = ref.id;
                         loadPlugin(ref, xapp);
+                    } else if (v2.empty()) {
+                        // and then a JSFX effect
+                        std::vector<JsfxPluginInfo> js;
+                        ensure_jsfx();
+                        for (auto& c : jsfx_info) {
+                            std::string n = c.name;
+                            std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                            if (c.id == name || n.find(needle) != std::string::npos) js.push_back(c);
+                        }
+                        if (js.size() == 1) {
+                            PluginRef ref;
+                            ref.format = PluginFormat::JSFX;
+                            ref.id = js[0].id;
+                            ref.path = js[0].path;
+                            find_uri = ref.id;
+                            loadPlugin(ref, xapp);
+                        } else if (js.empty()) {
+                            // and last a LADSPA plugin, by id, label or name
+                            std::vector<LadspaPluginInfo> ls;
+                            ensure_ladspa();
+                            for (auto& c : ladspa_info) {
+                                std::string n = c.name;
+                                std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                                if (c.id == name || c.id.substr(c.id.find(".so:") + 4) == name) {
+                                    ls = {c};
+                                    break;
+                                }
+                                if (n.find(needle) != std::string::npos) ls.push_back(c);
+                            }
+                            if (ls.size() == 1) {
+                                PluginRef ref;
+                                ref.format = PluginFormat::LADSPA;
+                                ref.id = ls[0].id;
+                                ref.path = ls[0].path;
+                                find_uri = ref.id;
+                                loadPlugin(ref, xapp);
+                            }
+                        }
                     }
                 } else if (v3.size() == 1) {
                     PluginRef ref;
@@ -601,6 +717,9 @@ public:
         combobox_add_entry(dock_format_box, "CLAP");
         combobox_add_entry(dock_format_box, "VST3");
         combobox_add_entry(dock_format_box, "VST2");
+        combobox_add_entry(dock_format_box, "JSFX");
+        combobox_add_entry(dock_format_box, "LADSPA");
+        combobox_set_menu_size(dock_format_box, 6);
         combobox_set_active_entry(dock_format_box, 0);
         dock_format_box->func.expose_callback = draw_combobox;
         dock_format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;
@@ -733,6 +852,20 @@ private:
                             dock_info_data.valid = true;
                             break;
                         }
+                } else if (dock_format == PluginFormat::JSFX) {
+                    for (auto& c : jsfx_info)
+                        if (c.id == id) {
+                            dock_desc = { c.tags, "", c.author, c.id };
+                            dock_info_data.valid = true;
+                            break;
+                        }
+                } else if (dock_format == PluginFormat::LADSPA) {
+                    for (auto& c : ladspa_info)
+                        if (c.id == id) {
+                            dock_desc = { "ID " + std::to_string(c.unique_id), "", c.maker, c.id };
+                            dock_info_data.valid = true;
+                            break;
+                        }
                 } else if (dock_format == PluginFormat::VST2) {
                     for (auto& c : vst2_info)
                         if (c.id == id) {
@@ -791,7 +924,7 @@ private:
         struct Row { const char* key; std::string val; };
         std::vector<Row> rows;
         if (a->dock_info_is_desc) {
-            // the descriptor of a CLAP, VST3 or VST2 plugin: class, version, vendor and id
+            // the descriptor of a CLAP, VST3, VST2, JSFX or LADSPA plugin: class, version, vendor and id
             const auto& c = a->dock_desc;
             rows = {
                 { "Class",   c.klass.empty() ? "-" : c.klass },

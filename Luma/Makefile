@@ -17,11 +17,14 @@ BUILD_DIR   := ../bin
 RESOURCES_DIR :=./Resources/
 RESOURCES  := $(wildcard $(RESOURCES_DIR)*.png)
 
+include ../ysfx.mk
+
 CXX      := g++
 TARGET   := $(BUILD_DIR)/luma
 INCL     := -I. -I../LumaHost/BackEnds -I../LumaHost/Engines -I../LumaHost/InterFaces \
             -I../LumaHost/ClapHost -I../LumaHost/Vst3Host -I../LumaHost/Vst2Host -I../THAP/vst2 -I../LumaHost/LV2Host \
-            -I../LumaHost -I../THAP/clap -I../THAP/vst3 -I$(HEADER_DIR)
+            -I../LumaHost -I../THAP/clap -I../THAP/vst3 -I$(HEADER_DIR) \
+            -I../LumaHost/JsfxHost -I../LumaHost/LadspaHost $(YSFX_INCL)
 
 # Default packages (GUI build)
 PKGS := jack lilv-0
@@ -64,15 +67,17 @@ PKG_LIBS   := $(shell pkg-config --libs   $(PKGS))
 CXXFLAGS += -std=c++17 -Wall -Wextra -O2 $(EXTRA_DEFS)
 LDFLAGS  := -ldl -lm -lpthread
 
+.DEFAULT_GOAL := all
+
 all: $(TARGET)
 
 standalone: all
 
 nogui: clean all
 
-$(TARGET): $(OBJ)
+$(TARGET): $(OBJ) $(YSFX_LIB)
 	mkdir -p $(BUILD_DIR)
-	$(CXX) $^ $(XPUTTY) -o $@ $(PKG_LIBS) $(LDFLAGS)
+	$(CXX) $(OBJ) $(XPUTTY) $(YSFX_LIB) -o $@ $(PKG_LIBS) $(YSFX_LIBS) $(LDFLAGS)
 
 %.o: %.cpp
 	$(info $(blue)Build Stand-alone $(reset))

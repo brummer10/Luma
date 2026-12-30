@@ -9,7 +9,7 @@ PASS := features
 
 SUBDIR := Luma LumaPlugin
 
-.PHONY: $(SUBDIR) libxputty  recurse 
+.PHONY: $(SUBDIR) libxputty ysfx-lib recurse 
 
 $(MAKECMDGOALS) recurse: $(SUBDIR)
 
@@ -40,7 +40,16 @@ endif
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ all
 endif
 
-$(SUBDIR): libxputty 
+# the JSFX engine, built before Luma and the plugins. Not -j 1, it can run parallel.
+ysfx-lib: check-and-reinit-submodules
+ifeq (,$(filter install install-% uninstall features,$(MAKECMDGOALS)))
+ifeq (,$(findstring clean,$(MAKECMDGOALS)))
+	@test -f ysfx/sources/ysfx.cpp || git submodule update --init ysfx
+	@$(MAKE) --no-print-directory -f ysfx.mk ysfx-lib $(if $(filter nogui,$(MAKECMDGOALS)),YSFX_GFX=0)
+endif
+endif
+
+$(SUBDIR): libxputty ysfx-lib
 ifeq (,$(filter $(PASS),$(MAKECMDGOALS)))
 	@exec $(MAKE) --no-print-directory -j 1 -C $@ $(MAKECMDGOALS)
 endif
@@ -48,6 +57,7 @@ endif
 clean:
 	@rm -f ./libxputty/xputty/resources/Luma.png
 	@rm -f ./libxputty/xputty/resources/menu.png
+	@$(MAKE) --no-print-directory -f ysfx.mk ysfx-clean
 
 
 features:

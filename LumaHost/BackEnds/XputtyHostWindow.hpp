@@ -86,7 +86,7 @@ public:
         container_ = create_widget(app_, window_, 0, 0, w, h);
         container_->parent_struct = this;
         container_->scale.gravity = NORTHWEST;
-        XFlush(app_->dpy);
+        XSync(app_->dpy, False);
         return true;
     }
 
