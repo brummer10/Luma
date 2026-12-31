@@ -10,7 +10,8 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -149,21 +150,22 @@ private:
         out.append((size_t)(indent * level), ' ');
     }
 
+    // JSON always uses '.', whatever LC_NUMERIC says
+    static void write_number(std::string& out, double n) {
+        if (!std::isfinite(n)) { out += '0'; return; }    // JSON has no inf/nan
+        std::ostringstream os;
+        os.imbue(std::locale::classic());
+        if (n == std::floor(n) && std::fabs(n) < 1e15) { os.setf(std::ios::fixed); os.precision(0); }
+        else os.precision(9);
+        os << n;
+        out += os.str();
+    }
+
     void write(std::string& out, int indent, int level) const {
         switch (type_) {
             case NullT:   out += "null"; break;
             case BoolT:   out += b_ ? "true" : "false"; break;
-            case NumberT: {
-                char buf[40];
-                if (std::isfinite(n_) && n_ == std::floor(n_) && std::fabs(n_) < 1e15)
-                    snprintf(buf, sizeof(buf), "%.0f", n_);
-                else if (std::isfinite(n_))
-                    snprintf(buf, sizeof(buf), "%.9g", n_);
-                else
-                    snprintf(buf, sizeof(buf), "0");   // JSON has no inf/nan
-                out += buf;
-                break;
-            }
+            case NumberT: write_number(out, n_); break;
             case StringT: escape(out, s_); break;
             case ArrayT:
                 if (a_.empty()) { out += "[]"; break; }
@@ -342,11 +344,14 @@ private:
             if (c == 'f') { if (!literal("false")) return bad("bad literal"); out = Json(false); return true; }
             if (c == 'n') { if (!literal("null"))  return bad("bad literal"); out = Json();      return true; }
             if (c == '-' || (c >= '0' && c <= '9')) {
-                const char* start = s.c_str() + pos;
-                char* end = nullptr;
-                double d = std::strtod(start, &end);
-                if (end == start) return bad("bad number");
-                pos += (size_t)(end - start);
+                size_t end = s.find_first_not_of("+-.0123456789eE", pos);
+                if (end == std::string::npos) end = s.size();
+                std::istringstream is(s.substr(pos, end - pos));
+                is.imbue(std::locale::classic());
+                double d = 0;
+                if (!(is >> d) || is.peek() != std::char_traits<char>::eof())
+                    return bad("bad number");
+                pos = end;
                 out = Json(d);
                 return true;
             }
