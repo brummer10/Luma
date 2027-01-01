@@ -196,16 +196,6 @@ static void quit_app(void* w_, void*) {
     }
 }
 
-static void session_open_button(void* w_, void*) {
-    Widget_t *w = (Widget_t*)w_;
-    if (w->flags & HAS_POINTER && !adj_get_value(w->adj)) luma.session_open_dialog(w);
-}
-
-static void session_save_button(void* w_, void*) {
-    Widget_t *w = (Widget_t*)w_;
-    if (w->flags & HAS_POINTER && !adj_get_value(w->adj)) luma.session_save(w);
-}
-
 // draw the window
 static void draw_window(void *w_, void* ) {
     Widget_t *w = (Widget_t*)w_;
@@ -248,7 +238,7 @@ void createWindow(Xputty *app) {
     format_box->childlist->childs[0]->func.expose_callback = draw_combobox_button;
     format_box->func.value_changed_callback = format_callback;
 
-    plugin_view = add_listview(win,"", 20, 70, 350, 350);
+    plugin_view = add_listview(win,"", 20, 70, 350, 378);
     set_widget_color(plugin_view->childlist->childs[0],
         (Color_state)0, (Color_mod)2, 0.102f, 0.106f, 0.118f, 1.0f);
     set_widget_color(plugin_view->childlist->childs[0],
@@ -283,14 +273,6 @@ void createWindow(Xputty *app) {
     
     preset_menu = create_menu(plugin_view,25);
     preset_menu->func.button_release_callback = load_preset;
-
-    Widget_t* open_session_btn = add_button(win,"Open Session", 20, 430, 170, 40);
-    open_session_btn->func.expose_callback = draw_button;
-    open_session_btn->func.value_changed_callback = session_open_button;
-
-    Widget_t* save_session_btn = add_button(win,"Save Session", 200, 430, 170, 40);
-    save_session_btn->func.expose_callback = draw_button;
-    save_session_btn->func.value_changed_callback = session_save_button;
 
     Widget_t* load_btn = add_button(win,"Load Plugin", 20, 480, 120, 40);
     load_btn->func.expose_callback = draw_button;
@@ -380,10 +362,10 @@ int main(int argc, char** argv)
         createWindow(&app);
         if (!cmd.session.empty()) luma.session_load_from(cmd.session, luma.main_win);
     } else {
-        if (!cmd.uri) {
+        // no main window here: the application ends when the last plugin is closed
+        auto make_anchor = [&app]() {
             luma.anchor = create_window(&app, DefaultRootWindow(app.dpy), 0, 0, 10, 10);
             luma.register_top(luma.anchor);
-            // no main window here: the application ends when the last plugin is closed
             luma.mh.on_empty = []() {
                 Widget_t* anchor = luma.anchor;
                 if (!anchor || luma.session_busy.load()) return;
@@ -392,6 +374,9 @@ int main(int argc, char** argv)
                 XFlush(anchor->app->dpy);
                 XUnlockDisplay(anchor->app->dpy);
             };
+        };
+        if (!cmd.uri) {
+            make_anchor();
         } else {
             // here the first window is the one of a plugin and libxputty ends the
             // application with it, so no reload of a plugin from its window
@@ -413,6 +398,8 @@ int main(int argc, char** argv)
             }
         }
         if (!ready) createWindow(&app);
+        // a plugin without any window leaves the main loop nothing to run with
+        else if (!app.childlist->elem) make_anchor();
     }
     auto t2 = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration<double>( t2 - t1 ).count();

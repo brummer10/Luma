@@ -69,7 +69,7 @@ public:
 
 private:
     static void set_port_value(const char* port_symbol, void* user_data,
-                               const void* value, uint32_t size, uint32_t) {
+                               const void* value, uint32_t size, uint32_t type) {
 
         auto* self = static_cast<LV2HostState*>(user_data);
 
@@ -77,11 +77,26 @@ private:
             if (!p.is_control) continue;
 
             if (strcmp(p.symbol, port_symbol) == 0) {
-                if (size == sizeof(float))
-                    p.control = *(const float*)value;
+                self->read_value(value, size, type, p.control);
                 break;
             }
         }
+    }
+
+    // presets may store port values as int, bool, long or double
+    bool read_value(const void* value, uint32_t size, uint32_t type, float& out) {
+        auto is = [&](const char* uri) { return type == um.map(um.handle, uri); };
+        if (is(LV2_ATOM__Float) && size == sizeof(float))
+            out = *static_cast<const float*>(value);
+        else if ((is(LV2_ATOM__Int) || is(LV2_ATOM__Bool)) && size == sizeof(int32_t))
+            out = static_cast<float>(*static_cast<const int32_t*>(value));
+        else if (is(LV2_ATOM__Long) && size == sizeof(int64_t))
+            out = static_cast<float>(*static_cast<const int64_t*>(value));
+        else if (is(LV2_ATOM__Double) && size == sizeof(double))
+            out = static_cast<float>(*static_cast<const double*>(value));
+        else
+            return false;
+        return true;
     }
 
     static const void* get_port_value(const char* port_symbol, void* user_data,
@@ -102,7 +117,7 @@ private:
     static std::string sanitize_filename(const std::string& name) {
         std::string out;
         for (char c : name) {
-            if (std::isalnum((unsigned char)c))
+            if (std::isalnum((unsigned char)c) || c == '-' || c == '_')
                 out += c;
             else if (c == ' ')
                 out += '_';
@@ -178,15 +193,27 @@ public:
         std::string safe = sanitize_filename(preset_name);
         std::string base_dir = std::string(home) + "/.lv2";
         std::filesystem::create_directories(base_dir);
-        std::string bundle_dir = base_dir + "/" + plugin_name + "_" + ensure_lv2_suffix(safe);
+        std::string bundle_dir = base_dir + "/" + sanitize_filename(plugin_name)
+                                    + "_" + ensure_lv2_suffix(safe);
+        std::string abs_bundle = std::filesystem::absolute(bundle_dir).string();
+
+        // percent encoded URIs, the bundle URI needs the trailing slash
+        LilvNode* file_node = lilv_new_file_uri(world, nullptr, abs_bundle.c_str());
+        LilvNode* bundle_uri = lilv_new_file_uri(world, nullptr, (abs_bundle + "/").c_str());
+        std::string preset_uri = std::string(lilv_node_as_uri(file_node)) + "#preset";
+        lilv_node_free(file_node);
+
+        // forget a preset with the same name before it gets overwritten
+        LilvNode* preset_node = lilv_new_uri(world, preset_uri.c_str());
+        lilv_world_unload_resource(world, preset_node);
+        lilv_world_unload_bundle(world, bundle_uri);
+        lilv_node_free(preset_node);
 
         if (std::filesystem::exists(bundle_dir))
             std::filesystem::remove_all(bundle_dir);
 
         std::filesystem::create_directories(bundle_dir);
-        std::string abs_bundle = std::filesystem::absolute(bundle_dir).string();
-        std::string preset_uri = "file://" + abs_bundle + "#preset";
-        std::string preset_file = preset_name + ".ttl";
+        std::string preset_file = safe + ".ttl";
 
         LilvState* state = lilv_state_new_from_instance(plugin, instance, &um,
                 abs_bundle.c_str(), abs_bundle.c_str(), abs_bundle.c_str(),
@@ -194,6 +221,7 @@ public:
 
         if (!state) {
             fprintf(stderr, "Failed to create state\n");
+            lilv_node_free(bundle_uri);
             return false;
         }
 
@@ -206,10 +234,10 @@ public:
 
         if (ok != 0) {
             fprintf(stderr, "Failed to save preset\n");
+            lilv_node_free(bundle_uri);
             return false;
         }
 
-        LilvNode* bundle_uri = lilv_new_file_uri(world, nullptr, abs_bundle.c_str());
         lilv_world_load_bundle(world, bundle_uri);
         lilv_node_free(bundle_uri);
 
