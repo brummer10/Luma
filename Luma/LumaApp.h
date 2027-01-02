@@ -709,6 +709,15 @@ public:
         dock_entry_key = dock_entry->func.key_press_callback;
         dock_entry->func.key_press_callback = dock_entry_key_callback;
         dock_entry->func.value_changed_callback = dock_search_callback;
+        dock_entry->func.button_press_callback = dock_entry_press_callback;
+
+        // A DAW may send the keys to our window instead of the one under the
+        // pointer, so the window passes them on after a click into the search box.
+        dock_typing = false;
+        window_key = parent->func.key_press_callback;
+        parent->func.key_press_callback = window_key_callback;
+        window_press = parent->func.button_press_callback;
+        parent->func.button_press_callback = window_press_callback;
 
         // the format of the plugins in the list
         dock_format_box = add_combobox(parent, "", 230, dy + 8, 80, 26);
@@ -795,6 +804,9 @@ private:
     int dock_list_size = 0;
     evfunc dock_lrelease = nullptr;
     evfunc dock_entry_key = nullptr;
+    evfunc window_key = nullptr;            // the shortcuts of the patchbay window
+    evfunc window_press = nullptr;
+    bool dock_typing = false;               // the search box was clicked last
     std::string dialog_start;
 
     void filter_into(std::vector<InfoPair>& out, const std::string& search,
@@ -1011,6 +1023,34 @@ private:
         a->dock_filter(txt);
     }
 
+    static void dock_entry_press_callback(void* w_, void*, void*) {
+        LumaApp* a = of(w_);
+        if (a) a->dock_typing = true;
+    }
+
+    // a click on the background ends the typing
+    static void window_press_callback(void* w_, void* button_, void* user_data) {
+        LumaApp* a = of(w_);
+        if (!a) return;
+        a->dock_typing = false;
+        if (a->window_press) a->window_press(w_, button_, user_data);
+    }
+
+    // keys which arrive at the window: to the search box, or to the shortcuts
+    static void window_key_callback(void* w_, void* key_, void* user_data) {
+        LumaApp* a = of(w_);
+        if (!a) return;
+        if (a->dock_typing && a->dock_entry) {
+            if (XLookupKeysym((XKeyEvent*)key_, 0) != XK_Escape) {
+                dock_entry_key_callback(a->dock_entry, key_, user_data);
+                return;
+            }
+            a->dock_typing = false;
+            return;
+        }
+        if (a->window_key) a->window_key(w_, key_, user_data);
+    }
+
     // Return in the search box loads the selected plugin
     static void dock_entry_key_callback(void* w_, void* key_, void* user_data) {
         Widget_t *w = (Widget_t*)w_;
@@ -1050,6 +1090,7 @@ private:
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a || !a->dock_load()) return;
+        a->dock_typing = false;
         int index = *(int*)item_;
         if (index < 0 || index >= (int)a->dock_presets.size()) return;
         if (LV2Host* h = a->cur_lv2()) h->applyPreset(a->dock_presets[index].uri, a->dock_presets[index].label);
@@ -1063,42 +1104,49 @@ private:
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->dock_load();
     }
     static void dock_load_click(void* w_, void*, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         a->dock_load();
     }
     static void dock_open_session_button(void* w_, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->session_open_dialog((Widget_t*)w_);
     }
     static void dock_save_button(void* w_, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->session_save((Widget_t*)w_);
     }
     static void dock_save_as_button(void* w_, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->session_save_as_dialog((Widget_t*)w_);
     }
     static void dock_fit_button(void* w_, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->patchbay.fit_view();
     }
     static void dock_hide_button(void* w_, void*) {
         Widget_t *w = (Widget_t*)w_;
         LumaApp* a = (LumaApp*)w->private_struct;
         if (!a) return;
+        a->dock_typing = false;
         if (dock_pressed(w_)) a->patchbay.set_dock(false);
     }
     static void dock_quit_button(void* w_, void*) {

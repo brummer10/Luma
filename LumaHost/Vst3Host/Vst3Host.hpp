@@ -1640,7 +1640,17 @@ private:
         pd.output_params = reinterpret_cast<v3_param_changes**>(out_params.iface());
         pd.input_events = reinterpret_cast<v3_event_list**>(in_events.iface());
         pd.output_events = reinterpret_cast<v3_event_list**>(out_events.iface());
-        proc_ctx.project_time_in_samples = (int64_t)sample_pos;
+        const HostTransport t = engine->transport();
+        proc_ctx.state = V3_PROCESS_CTX_TEMPO_VALID | V3_PROCESS_CTX_TIME_SIG_VALID |
+                         V3_PROCESS_CTX_PROJECT_TIME_VALID;
+        if (t.playing) proc_ctx.state |= V3_PROCESS_CTX_PLAYING;
+        if (t.has_position) proc_ctx.state |= V3_PROCESS_CTX_BAR_POSITION_VALID;
+        proc_ctx.bpm = t.tempo;
+        proc_ctx.time_sig_numerator = t.numerator;
+        proc_ctx.time_sig_denom = t.denominator;
+        proc_ctx.project_time_quarters = t.position;
+        proc_ctx.bar_position_quarters = t.bar_start();
+        proc_ctx.project_time_in_samples = t.has_position ? t.frame : (int64_t)sample_pos;
         proc_ctx.continuous_time_in_samples = (int64_t)sample_pos;
         pd.ctx = &proc_ctx;
         const v3_result r = v3_cpp_obj(processor)->process(processor, &pd);

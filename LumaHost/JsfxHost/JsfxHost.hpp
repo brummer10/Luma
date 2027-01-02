@@ -377,12 +377,16 @@ private:
 
         apply_params();
 
+        const HostTransport transport = engine->transport();
         ysfx_time_info_t t{};
-        t.tempo = 120.0;
-        t.playback_state = ysfx_playback_playing;
-        t.time_position = (double)sample_pos / sample_rate;
-        t.beat_position = t.time_position * t.tempo / 60.0;
-        t.time_signature[0] = t.time_signature[1] = 4;
+        t.tempo = transport.tempo;
+        t.playback_state = transport.playing ? ysfx_playback_playing : ysfx_playback_paused;
+        t.time_position = transport.has_position ? (double)transport.frame / sample_rate
+                                                 : (double)sample_pos / sample_rate;
+        t.beat_position = transport.has_position ? transport.position
+                                                 : t.time_position * t.tempo / 60.0;
+        t.time_signature[0] = transport.numerator;
+        t.time_signature[1] = transport.denominator;
         ysfx_set_time_info(fx.get(), &t);
         sample_pos += nframes;
 

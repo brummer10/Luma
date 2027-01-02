@@ -223,6 +223,30 @@ public:
         return client ? jack_get_buffer_size(client) : 0;
     }
 
+    // The JACK transport. Tempo, time signature and bar position need a timebase
+    // master, without one the position follows the frame at the default tempo.
+    HostTransport transport() override {
+        HostTransport t;
+        if (!client || server_down.load()) return t;
+        jack_position_t pos;
+        t.playing = jack_transport_query(client, &pos) == JackTransportRolling;
+        t.has_position = true;
+        t.frame = pos.frame;
+        const double sr = jack_get_sample_rate(client);
+        if ((pos.valid & JackPositionBBT) && pos.beats_per_minute > 0.0 &&
+                pos.beats_per_bar > 0.0f && pos.beat_type > 0.0f && pos.ticks_per_beat > 0.0) {
+            t.tempo = pos.beats_per_minute;
+            t.numerator = static_cast<int>(pos.beats_per_bar);
+            t.denominator = static_cast<int>(pos.beat_type);
+            const double beats = (pos.bar - 1) * static_cast<double>(pos.beats_per_bar) +
+                                 (pos.beat - 1) + pos.tick / pos.ticks_per_beat;
+            t.position = beats * 4.0 / pos.beat_type;
+        } else if (sr > 0.0) {
+            t.position = pos.frame / sr * t.tempo / 60.0;
+        }
+        return t;
+    }
+
     void set_process_callback(ProcessCallback cb, void* userdata) override {
         callback = cb;
         this->userdata = userdata;

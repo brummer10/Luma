@@ -67,6 +67,10 @@ public:
         return p;
     }
 
+    // The transport of the next block, set before run()
+    void set_transport(const HostTransport& t) { host_transport_ = t; }
+    HostTransport transport() override { return chunk_transport_; }
+
     // The midi events of the next block (frame = offset in the block). The host
     // thread fills it before run(), run() empties it.
     FixedMidiBuffer& midi_in() { return midi_in_; }
@@ -106,6 +110,13 @@ public:
             }
             if (midi_out_port_) midi_out_port_->buf.clear();
 
+            // a cut block: this part starts "done" samples later
+            chunk_transport_ = host_transport_;
+            if (chunk_transport_.playing && chunk_transport_.has_position) {
+                chunk_transport_.frame += done;
+                chunk_transport_.position += done * chunk_transport_.tempo / (60.0 * sr_);
+            }
+
             cb_(c, ud_);
 
             if (midi_out_port_) {
@@ -133,6 +144,7 @@ private:
     uint32_t sr_, bs_;
     bool active_ = false;
     ProcessCallback cb_ = nullptr;
+    HostTransport host_transport_, chunk_transport_;
     void* ud_ = nullptr;
 
     std::vector<float> scratch_;                    // where unused outputs go

@@ -268,6 +268,10 @@ private:
     void activate_plugin() {
         const uint32_t sr = engine->sample_rate() ? engine->sample_rate() : 48000;
         time_info.sampleRate = sr;
+        // until the first block, see update_time_info()
+        time_info.tempo = 120.0;
+        time_info.timeSigNumerator = time_info.timeSigDenominator = 4;
+        time_info.flags = kVstTempoValid | kVstTimeSigValid;
         dispatch(effSetSampleRate, 0, 0, nullptr, (float)sr);
         dispatch(effSetBlockSize, 0, (intptr_t)max_frames);
         dispatch(effMainsChanged, 0, 1);
@@ -301,12 +305,13 @@ private:
             cur_nframes = nframes;
             if (midi_out) midi_out->midi_buffer(nframes)->clear();
             apply_params();
+            update_time_info();
             send_midi(nframes);
             if ((fx->flags & effFlagsCanReplacing) && fx->processReplacing)
                 fx->processReplacing(fx, in_ptrs.data(), out_ptrs.data(), (int)nframes);
             else if (fx->process)
                 fx->process(fx, in_ptrs.data(), out_ptrs.data(), (int)nframes);
-            time_info.samplePos += nframes;
+            samples_run += nframes;
             cur_nframes = 0;
         }
         audio_thread_flag() = false;
@@ -561,9 +566,6 @@ private:
             case audioMasterGetBlockSize:  return (intptr_t)max_frames;
             case audioMasterGetCurrentProcessLevel: return audio_thread_flag() ? 2 : 1;
             case audioMasterGetTime:
-                time_info.tempo = 120.0;
-                time_info.timeSigNumerator = time_info.timeSigDenominator = 4;
-                time_info.flags = kVstTempoValid | kVstTimeSigValid;
                 return reinterpret_cast<intptr_t>(&time_info);
             case audioMasterProcessEvents:
                 receive_midi(static_cast<const VstEvents*>(ptr));
@@ -631,7 +633,24 @@ private:
         action_name.clear();
     }
 
+    // realtime thread, before the plugin processes a block
+    void update_time_info() {
+        const HostTransport t = engine->transport();
+        time_info.tempo = t.tempo;
+        time_info.timeSigNumerator = t.numerator;
+        time_info.timeSigDenominator = t.denominator;
+        time_info.flags = kVstTempoValid | kVstTimeSigValid;
+        if (t.playing) time_info.flags |= kVstTransportPlaying;
+        if (t.has_position) {
+            time_info.flags |= kVstPpqPosValid | kVstBarsValid;
+            time_info.ppqPos = t.position;
+            time_info.barStartPos = t.bar_start();
+        }
+        time_info.samplePos = t.has_position ? static_cast<double>(t.frame) : samples_run;
+    }
+
     std::unique_ptr<IDspEngine> engine;
+    double samples_run = 0.0;
     HostActions* actions_ = &HostActions::global();
     void* lib = nullptr;
     AEffect* fx = nullptr;

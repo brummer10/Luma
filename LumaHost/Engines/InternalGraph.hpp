@@ -303,6 +303,8 @@ public:
     bool running() const { return running_.load(); }
     uint32_t sample_rate() const { return sr_; }
     uint32_t buffer_size() const { return bs_; }
+    // the transport of the current cycle, for the nodes
+    HostTransport transport() const { return transport_; }
 
     /************************************************************
         nodes and ports
@@ -441,6 +443,7 @@ public:
     void cycle(uint32_t n) {
         epoch_.fetch_add(1);                 // odd: inside a cycle
         const Plan* p = plan_.load();
+        if (driver_) transport_ = driver_->transport();
         if (p && n <= CAP && running_.load(std::memory_order_relaxed))
             run(*p, n);
         else
@@ -485,6 +488,7 @@ private:
     int next_id_ = 1;
 
     std::unique_ptr<IDspEngine> driver_;
+    HostTransport transport_;            // realtime thread
     std::vector<std::unique_ptr<IDspPort>> drv_ports_;
     std::vector<IAudioPort*> drv_in_, drv_out_;
     IMidiPort* drv_midi_in_ = nullptr;

@@ -78,6 +78,24 @@ public:
 
     uint32_t getLatencySamples() const override { return graph_ ? graph_->latency() : 0; }
 
+    // the transport of the DAW, handed on to the plugins in the rack
+    void setTransport(const TransportInfo& info) override {
+        if (!driver_) return;
+        HostTransport t;
+        t.playing = info.valid && info.playing;
+        if (info.hasTempo && info.tempo > 0.0) t.tempo = info.tempo;
+        if (info.hasTimeSig && info.numerator > 0 && info.denominator > 0) {
+            t.numerator = info.numerator;
+            t.denominator = info.denominator;
+        }
+        if (info.valid && info.hasPosition) {
+            t.has_position = true;
+            t.position = info.position;
+            t.frame = static_cast<int64_t>(info.position * 60.0 / t.tempo * driver_->sample_rate());
+        }
+        driver_->set_transport(t);
+    }
+
     void process(uint32_t nframes, float* const* inputs, uint32_t numInputs,
                  float* const* outputs, uint32_t numOutputs) override {
         showLayout();

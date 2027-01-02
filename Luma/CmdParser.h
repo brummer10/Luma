@@ -30,7 +30,7 @@ struct CmdParser {
     };
 
     std::vector<CmdOptions> opt;
-    bool patchbay = false;
+    bool patchbay = true;
     bool internal = false;
     bool uri = false;
     std::string session;                    // session directory to load at start
@@ -42,7 +42,8 @@ struct CmdParser {
             << "      -u, --uri <name>       plugin uri or name to load\n"
             << "      -p, --preset <name>    preset uri or Label to load\n\n"
 #ifndef NOGUI
-            << "      -b, --patchbay         open the patchbay window at start\n"
+            << "      -b, --patchbay         open the patchbay window at start (default)\n"
+            << "      -l, --loader           open the Plugin browser window at start\n"
             << "      -s, --session <dir>    load the session in <dir> at start\n"
             << "      -i, --internal         use the internal engine: one JACK client\n"
             << "                             with an internal graph, plugins are\n"
@@ -93,6 +94,8 @@ struct CmdParser {
                 opt[countPlugins-1].preset = argv[++i];
             } else if (std::strcmp(arg, "-b") == 0 || std::strcmp(arg, "--patchbay") == 0) {
                 patchbay = true;
+            } else if (std::strcmp(arg, "-l") == 0 || std::strcmp(arg, "--loader") == 0) {
+                patchbay = false;
             } else if (std::strcmp(arg, "-s") == 0 || std::strcmp(arg, "--session") == 0) {
                 if (i + 1 >= argc) {
                     std::cerr << "Error: --session requires a directory\n";

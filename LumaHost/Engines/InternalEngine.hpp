@@ -89,6 +89,7 @@ public:
         return node ? node->name : std::string();
     }
 
+    HostTransport transport() override { return graph ? graph->transport() : HostTransport{}; }
     uint32_t sample_rate() const override { return graph ? graph->sample_rate() : 0; }
     uint32_t buffer_size() const override { return graph ? graph->buffer_size() : 0; }
 

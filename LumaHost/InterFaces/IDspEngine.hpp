@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "HostTransport.hpp"
+
 #include <memory>
 #include <functional>
 #include <string>
@@ -78,6 +80,9 @@ public:
     virtual uint32_t buffer_size() const = 0;
 
     virtual void set_process_callback(ProcessCallback cb, void* userdata) = 0;
+
+    // transport of the current block, call it from the process callback only
+    virtual HostTransport transport() { return {}; }
 
     // latency of the plugin in samples, may be called from the realtime thread.
     // The internal graph delays the signals of parallel paths to match it.

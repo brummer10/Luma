@@ -581,6 +581,9 @@ private:
         clap_output_events_t out_ev { this, &ClapHost::out_push };
         clap_process_t pr;
         std::memset(&pr, 0, sizeof(pr));
+        clap_event_transport_t transport;
+        fill_transport(transport);
+        pr.transport = &transport;
         pr.steady_time = -1;
         pr.frames_count = nframes;
         pr.audio_inputs = in_bufs.empty() ? nullptr : in_bufs.data();
@@ -591,6 +594,24 @@ private:
         pr.out_events = &out_ev;
         const clap_process_status st = plugin->process(plugin, &pr);
         if (st == CLAP_PROCESS_ERROR) silence_outputs(nframes);
+    }
+
+    void fill_transport(clap_event_transport_t& ev) {
+        const HostTransport t = engine->transport();
+        std::memset(&ev, 0, sizeof(ev));
+        ev.header.size = sizeof(ev);
+        ev.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+        ev.header.type = CLAP_EVENT_TRANSPORT;
+        ev.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+        if (t.playing) ev.flags |= CLAP_TRANSPORT_IS_PLAYING;
+        ev.tempo = t.tempo;
+        ev.tsig_num = static_cast<uint16_t>(t.numerator);
+        ev.tsig_denom = static_cast<uint16_t>(t.denominator);
+        if (!t.has_position) return;
+        ev.flags |= CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+        ev.song_pos_beats = static_cast<clap_beattime>(std::llround(t.position * CLAP_BEATTIME_FACTOR));
+        ev.bar_start = static_cast<clap_beattime>(std::llround(t.bar_start() * CLAP_BEATTIME_FACTOR));
+        ev.bar_number = static_cast<int32_t>(t.bar_number());
     }
 
     bool aliases_output(const float* b) const {
